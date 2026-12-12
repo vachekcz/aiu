@@ -1,0 +1,21 @@
+{
+  "config": {
+    "currentPeriod": {
+      "type": "USAGE_PERIOD_TYPE_WEEKLY",
+      "start": "2026-12-09T13:46:48.882+00:00",
+      "end": "2026-12-16T13:46:48.882+00:00"
+    },
+    "creditUsagePercent": 20,
+    "productUsage": [
+      { "product": "GrokBuild", "usagePercent": 14 },
+      { "product": "GrokBot", "usagePercent": 6 },
+      { "product": "PRODUCT_UNSPECIFIED", "usagePercent": 1 }
+    ],
+    "isUnifiedBillingUser": true,
+    "prepaidBalance": { "val": 0 },
+    "onDemandCap": { "val": 0 },
+    "onDemandUsed": { "val": 0 },
+    "billingPeriodStart": "2026-12-09T13:46:48.882+00:00",
+    "billingPeriodEnd": "2026-12-16T13:46:48.882+00:00"
+  }
+}

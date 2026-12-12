@@ -96,17 +96,24 @@ e.g. `claude/me@example.com`. Logging in again to an account `aiu` already knows
 another label, renews that account instead of adding it twice. Pass `--name` for a shorter label, or
 when one e-mail has several subscriptions (e.g. a personal and a team plan) and each needs its own
 label. `--name` uses exactly the label given, so to rename an account, log in with the new name and
-remove the old entry (`aiu remove claude/me@example.com`). Grok does not report the e-mail, so
-`aiu login grok` always needs `--name`.
+remove the old entry (`aiu remove claude/me@example.com`). The grok.com cookie login does not report
+the e-mail, so `aiu login grok` always needs `--name`.
 
 To add several accounts of the same service, switch the account in the browser
 (or use a private window) before each `aiu login`.
 
-Grok has no login API, so `aiu login grok` stores the `cookie` header and user agent of a logged-in
-grok.com tab (the command prints where to copy them). Paid plans show their weekly usage pool, free
-accounts their query quota. The cookie cannot be refreshed: when grok.com logs it out, the row says
-`Login expired` and you paste a fresh one. If Cloudflare refuses the request, the row says
-`Unavailable (blocked)`.
+A signed-in `grok` CLI (`grok login`) shows up on its own. `aiu` reads that account's usage pool from
+the billing endpoint the CLI uses, with the access token already in `~/.grok/auth.json` (or `$GROK_HOME`).
+It does not refresh the token or write the file back. The row is labelled with the account e-mail. The
+bar is the shared pool for the period; the note splits it by product (Grok Build, Grok Bot, …). When
+the token has expired, the row says `Login expired` and the fix is `grok login`.
+
+`aiu login grok` is for a grok.com session that is not that CLI login. It stores the `cookie` header
+and user agent of a logged-in grok.com tab (the command prints where to copy them). Paid plans show
+their weekly usage pool, free accounts their query quota. The cookie cannot be refreshed: when grok.com
+logs it out, the row says `Login expired` and you paste a fresh one. If Cloudflare refuses the request,
+the row says `Unavailable (blocked)`. An `aiu login grok` with the same label as the CLI account is the
+one that is shown.
 
 ### CLI tool versions
 

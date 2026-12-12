@@ -35,6 +35,9 @@ of the hook in CI too, and the docs-only patterns of both in line.
   `security -i` fed on stdin.
 - Never use or refresh tokens owned by Claude Code or Codex. Each account has
   its own login, so `aiu` never logs those tools out.
+- The Grok CLI login in `~/.grok/auth.json` is read-only. `aiu` sends its
+  access token to the CLI's billing endpoint and never refreshes it or writes
+  the file back: a refresh rotates the token and can sign the `grok` CLI out.
 - Write rotated tokens back to Keychain before using the response.
 - One failing account renders as an error row; it never fails or hangs the
   whole command.

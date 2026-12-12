@@ -193,6 +193,13 @@ describe('renderOverview', () => {
     expect(colored).toContain(`${DIM}░░░░░   0 %`);
   });
 
+  it('prints a weekly limit detail, such as how a Grok pool is split across products', () => {
+    const allowance = { ...week(20, 96, 'Week'), detail: 'Grok Build 14 % · Grok Bot 6 %' };
+    const output = plain([ok('grok', 'ja@pvachek.cz', [allowance])]);
+    expect(output).toContain(' 20 %');
+    expect(output).toContain('Grok Build 14 % · Grok Bot 6 %');
+  });
+
   it('colours how much is left by the pace needed to use it up and names that pace when it is tight', () => {
     const usages = [claude('rush', [session(0, null), week(35, 9)]), claude('tight', [session(0, null), week(30, 40)]), claude('easy', [session(0, null), week(9, 163)])];
     const output = plain(usages);

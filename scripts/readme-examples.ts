@@ -38,6 +38,8 @@ export const EXAMPLES: Example[] = [
       ok('claude', 'team@example.com', [session(0, null), week(79, MID), fable(100, MID)]),
       ok('claude', 'me@example.com', [session(20, SESSION), week(78, SOON), fable(100, SOON)]),
       ok('chatgpt', 'pro@example.com', [chatgptWeek(100, CHATGPT), astra('blocked', CHATGPT)]),
+      // 16 + 6 = 22: the note is the Week bar split by product, not two more limits.
+      ok('grok', 'me@example.com', [{ ...week(22, 4 * DAY + 2, 'Week'), detail: 'Grok Build 16 % · Grok Bot 6 %' }]),
     ],
   },
   {

@@ -21,8 +21,8 @@ npm link        # puts `aiu` on your PATH
 ```bash
 aiu login claude                     # opens the browser; paste the code shown after login
 aiu login chatgpt                    # opens the browser; returns automatically
-aiu login grok --name main           # paste the cookie header and user agent from grok.com DevTools
-aiu                                  # which account to use now, then all accounts in burn order
+aiu login grok --name main           # optional: a grok.com cookie, when it is not the grok CLI login
+aiu                                  # which account to use now; a signed-in grok CLI is included
 aiu --json                           # same, machine-readable
 aiu accounts                         # list configured accounts
 aiu remove claude/me@example.com     # forget an account
@@ -32,7 +32,7 @@ aiu update claude                    # update just one (or several: aiu update c
 
 `aiu` prints two sections:
 
-![aiu output: Use now names the Claude account to work on and says ChatGPT is used up; Accounts lists three Claude accounts and one ChatGPT account in burn order](docs/examples/typical.svg)
+![aiu output: Use now names the Claude account to work on, says ChatGPT is used up, and names the Grok account. Accounts lists three Claude accounts, one ChatGPT account and one Grok account. The Grok note splits that Week bar into Grok Build and Grok Bot](docs/examples/typical.svg)
 
 `Use now` names, per service, the account to work on: the one whose weekly limit resets first (an
 unknown reset counts as last), so as little allowance as possible lapses unused. It skips accounts whose
@@ -51,7 +51,9 @@ the weekly reset, `✗` with its own countdown when it comes back at another tim
 that time is not known. `Fable first` marks the first account in the
 order that still has room for it. `Burn` is how much of the weekly allowance is left, coloured by the
 pace needed to use it up before the reset: green below 1.5 %/h, orange up to 3 %/h, red above, and the
-note names that pace once it is 1.5 %/h or more.
+note names that pace once it is 1.5 %/h or more. On a Grok row the same note is the Week bar split by
+product. Grok Build is the CLI, Grok Bot is chat on grok.com, and the two percentages add up to the bar
+(in the image, 16 % + 6 % = 22 %).
 
 Terminals that announce 24-bit colour (`COLORTERM=truecolor` or `24bit`) show exactly the shades of
 the images in this README. Other terminals get their theme's basic red, green, yellow and cyan instead,
@@ -102,11 +104,12 @@ the e-mail, so `aiu login grok` always needs `--name`.
 To add several accounts of the same service, switch the account in the browser
 (or use a private window) before each `aiu login`.
 
-A signed-in `grok` CLI (`grok login`) shows up on its own. `aiu` reads that account's usage pool from
-the billing endpoint the CLI uses, with the access token already in `~/.grok/auth.json` (or `$GROK_HOME`).
-It does not refresh the token or write the file back. The row is labelled with the account e-mail. The
-bar is the shared pool for the period; the note splits it by product (Grok Build, Grok Bot, …). When
-the token has expired, the row says `Login expired` and the fix is `grok login`.
+A signed-in `grok` CLI (`grok login`) is included without `aiu login`. `aiu` reads its shared usage pool
+from the billing endpoint the CLI uses, with the access token already in `~/.grok/auth.json` (or
+`$GROK_HOME`). It does not refresh the token or write the file back. The row is labelled with the
+account e-mail. The Week bar in the first image is that whole pool; `Grok Build 16 % · Grok Bot 6 %` is
+the same 22 % split by product, the CLI and chat on grok.com. When the token has expired, the row says
+`Login expired` and the fix is `grok login`.
 
 `aiu login grok` is for a grok.com session that is not that CLI login. It stores the `cookie` header
 and user agent of a logged-in grok.com tab (the command prints where to copy them). Paid plans show

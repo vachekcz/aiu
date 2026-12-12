@@ -270,6 +270,7 @@ function notesFor(state: AccountState, premium: string[], now: Date): Cell {
     if (value !== null && value >= PACE_TIGHT) notes.push([segment(`needs ${value.toFixed(1)} %/h`, paceColor(value))]);
     if (!weekly.resetsAt) notes.push([segment('reset unknown', 'dim')]);
   }
+  if (weekly?.detail) notes.push([segment(weekly.detail, 'dim')]);
   for (const model of premium) notes.push([segment(`${model} first`, 'cyan')]);
   return joinNotes(notes);
 }

@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { collectUsage, lockName } from './collect.ts';
+import { collectGrokCliUsage, mergeGrokCliUsage } from './providers/grokCli.ts';
 import { withFileLock } from './lock.ts';
 import { providers as defaultProviders } from './providers/index.ts';
 import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome, type ColorMode } from './render.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
-import { accountId, type Account, type LoginIO, type Provider, type ProviderId } from './types.ts';
+import { accountId, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
 
 // Only providers that are implemented.
 const SUPPORTED_PROVIDERS = Object.keys(defaultProviders).join('|');
@@ -44,6 +47,8 @@ export interface CliDeps {
   color: ColorMode;
   lock: typeof withFileLock;
   tools: ToolDeps;
+  /** The signed-in `grok` CLI, or null when `grok login` has not been done. */
+  grokCli: () => Promise<AccountUsage | null>;
 }
 
 const terminalIO: LoginIO = {
@@ -91,33 +96,51 @@ const defaultDeps = (): CliDeps => ({
   color: colorMode(process.stdout, process.env),
   lock: withFileLock,
   tools: defaultToolDeps(),
+  grokCli: () =>
+    collectGrokCliUsage({
+      home: process.env.GROK_HOME ?? join(homedir(), '.grok'),
+      fetch: (input, init) => fetch(input, init),
+      timeoutMs: FETCH_TIMEOUT_MS,
+    }),
 });
 
 async function showUsage(deps: CliDeps, json: boolean): Promise<number> {
-  // Started first, so the version checks run while the usage is collected. They never fail the command.
+  // Started first, so the version checks and the Grok CLI read run while the other accounts are collected.
+  // Neither can fail the command.
   const toolsPromise = inspectTools(deps.tools).catch(() => []);
+  const grokPromise = deps.grokCli().catch(
+    (error: unknown): AccountUsage => ({
+      account: { provider: 'grok', label: 'cli' },
+      status: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    }),
+  );
   const accounts = await deps.listAccounts();
-  if (accounts.length === 0 && json) {
-    deps.out(renderJson([], deps.now(), await toolsPromise));
+  const storedPromise =
+    accounts.length === 0
+      ? Promise.resolve([])
+      : collectUsage(accounts, {
+          providers: deps.providers,
+          loadCredentials: deps.loadCredentials,
+          saveCredentials: deps.saveCredentials,
+          now: deps.now,
+          timeoutMs: FETCH_TIMEOUT_MS,
+          refreshTimeoutMs: REFRESH_TIMEOUT_MS,
+          lock: deps.lock,
+        });
+  const [tools, grok, stored] = await Promise.all([toolsPromise, grokPromise, storedPromise]);
+  const usages = mergeGrokCliUsage(stored, grok);
+  const now = deps.now();
+  if (usages.length === 0 && json) {
+    deps.out(renderJson([], now, tools));
     return 0;
   }
-  if (accounts.length === 0) {
+  if (usages.length === 0) {
     deps.out(`No accounts yet. Add one with: aiu login <${SUPPORTED_PROVIDERS}> [--name <label>]`);
-    const toolsSection = renderTools(await toolsPromise, { color: deps.color });
+    const toolsSection = renderTools(tools, { color: deps.color });
     if (toolsSection) deps.out(`\n${toolsSection}`);
     return 0;
   }
-  const usages = await collectUsage(accounts, {
-    providers: deps.providers,
-    loadCredentials: deps.loadCredentials,
-    saveCredentials: deps.saveCredentials,
-    now: deps.now,
-    timeoutMs: FETCH_TIMEOUT_MS,
-    refreshTimeoutMs: REFRESH_TIMEOUT_MS,
-    lock: deps.lock,
-  });
-  const tools = await toolsPromise;
-  const now = deps.now();
   if (json) {
     deps.out(renderJson(usages, now, tools));
     return 0;

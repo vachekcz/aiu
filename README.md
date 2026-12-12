@@ -154,7 +154,11 @@ The usage endpoints are unofficial and may change without notice.
 ```bash
 npm test
 npm run typecheck
+npm run docs:links
 ```
+
+`npm run docs:links` checks relative links under `docs/`. It skips `docs/superpowers/`.
+CI also runs `npm audit --omit=dev`. The pre-push hook does not, because the audit calls the npm registry.
 
 `npm ci` wires two Git hooks (`HOOK_SKIP=1` skips either):
 

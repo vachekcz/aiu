@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Technická dokumentace
+    url: https://github.com/vachekcz/aiu/blob/main/docs/README.md
+    about: Index dokumentace v repu. Wiki projekt nemá.

@@ -1,12 +1,14 @@
 # Adapted from the dev-template bundle github-ci (base/node-ci.yml, 2026-10-10).
 #
-# CI runs the same checks as the local pre-push hook (.githooks/pre-push): a
-# green pre-push should mean a green CI. When you add or remove a gate in one,
-# mirror it in the other, and keep the docs-only patterns of both in line.
+# CI runs the local pre-push checks (.githooks/pre-push) plus `npm audit`.
+# A green pre-push should mean a green CI, except the audit, which stays here
+# because it calls the npm registry. When you add or remove a hook step, mirror
+# it here, and keep the docs-only patterns of both in line.
 #
-# Two legs: `static` (typecheck) on Linux and `unit` (vitest) on macOS, because
-# tests/store/keychain.test.ts touches the real macOS Keychain. Branch
-# protection requires only the `CI Passed` aggregation gate.
+# `static` (typecheck and the audit) runs on Linux and `unit` (vitest) on
+# macOS, because tests/store/keychain.test.ts touches the real macOS Keychain.
+# Doc links run on their own, including a docs-only PR. Branch protection
+# requires only the `CI Passed` aggregation gate.
 
 name: CI
 
@@ -108,17 +110,40 @@ jobs:
         if: matrix.check == 'static'
         run: npm run typecheck
 
+      - name: Dependency audit
+        if: matrix.check == 'static'
+        run: npm audit --omit=dev
+
       - name: Unit tests
         if: matrix.check == 'unit'
         run: npm test
 
-  # The single check branch protection requires. Skipped legs pass only on a
-  # docs-only PR; on a code PR every job must report `success`, because a leg
-  # that failed to start does not show up as `failure` in `needs`.
+  # Fast, and not part of the docs-only skip: a Markdown change must still be
+  # checked. Same command as `npm run docs:links` and the pre-push step.
+  docs:
+    name: Doc links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Doc links
+        run: npm run docs:links
+
+  # The single check branch protection requires. On a docs-only PR the
+  # typecheck and test legs are skipped and that skip is allowed. Doc links
+  # are required even then. On a code PR every job must report `success`,
+  # because a leg that failed to start does not show up as `failure` in `needs`.
   ci-passed:
     name: CI Passed
     if: always() && github.event_name == 'pull_request'
-    needs: [changes, pr-checks]
+    needs: [changes, pr-checks, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -126,7 +151,12 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           DOCS_ONLY: ${{ needs.changes.outputs.code == 'false' }}
+          DOC_LINKS: ${{ needs.docs.result }}
         run: |
+          if [[ "$DOC_LINKS" != "success" ]]; then
+            echo "::error::Doc links did not succeed (result: $DOC_LINKS)."
+            exit 1
+          fi
           for result in $RESULTS; do
             if [[ "$result" == "success" ]]; then continue; fi
             if [[ "$result" == "skipped" && "$DOCS_ONLY" == "true" ]]; then continue; fi

@@ -21,12 +21,15 @@ npm test            # vitest; also touches the real Keychain under service ai-us
 npm run typecheck   # tsc --noEmit
 npm run hooks:doctor  # check that .githooks/ is wired in this worktree
 npm run docs:examples  # redraw the README output images after changing the output
+npm run docs:links     # relative links in docs/**/*.md; skips docs/superpowers
 ```
 
-CI (`.github/workflows/ci.yml`) runs the typecheck on Linux and `npm test` on
-macOS; branch protection on `main` requires its single `CI Passed` check. The
-pre-push hook (`.githooks/pre-push`) is a fast subset of CI: keep every step
-of the hook in CI too, and the docs-only patterns of both in line.
+CI (`.github/workflows/ci.yml`) runs the doc-link check, the typecheck and
+`npm audit --omit=dev` on Linux, and `npm test` on macOS. Branch protection
+on `main` requires its single `CI Passed` check. The pre-push hook
+(`.githooks/pre-push`) is a fast subset of that: doc links, typecheck and
+tests. The audit stays in CI, because it calls the npm registry. Keep every
+step of the hook in CI too, and the docs-only patterns of both in line.
 
 ## Rules
 
@@ -45,11 +48,41 @@ of the hook in CI too, and the docs-only patterns of both in line.
   them instead of writing a local copy.
 - Code, identifiers, comments, CLI output and commit messages are in English.
   PR title, body and review comments are in Czech.
-- Exception: `scripts/pr-review-comment.sh` (bundle `pr-review`) and
+- Exception: `scripts/pr-review-comment.sh` (bundle `pr-review`),
   `scripts/hook-run-step.sh`, `hook-scope.sh`, `setup-hooks.sh`,
-  `check-hooks.sh`, `ensure-hooks.sh` (bundle `git-hooks`) are 1:1 copies from
+  `check-hooks.sh`, `ensure-hooks.sh` (bundle `git-hooks`) and
+  `scripts/check-doc-links.cjs` (bundle `project-docs`) are 1:1 copies from
   dev-template and keep their Czech messages, so they can be updated by
   copying the new version. Don't edit them here.
+
+## Work
+
+New work starts as a GitHub issue, using the task or bug form in
+`.github/ISSUE_TEMPLATE/`. Link the PR with `Related to #N`. Do not use
+`Closes` or `Fixes`: the issue is closed by hand when the work is handed
+over, not when the PR merges.
+
+When the PR is marked ready, write the result and the PR link on the issue,
+close it, and add `pr-open`. A partly done issue stays open. After the merge,
+remove `pr-open`. If the PR is closed without merging, reopen the issue and
+remove the label.
+
+`needs-triage` means the report still needs checking. Take it off once the
+issue says what was verified and what happens next.
+
+`docs/superpowers/**` is a point-in-time record of how something was planned.
+It is not a backlog, and the doc-link check skips it. This repo has no wiki.
+Do not add `docs/tasks/` or `docs/bugs/`.
+
+## Tests
+
+Which levels this CLI requires, and which it leaves out on purpose, is in
+[docs/testing-policy.md](./docs/testing-policy.md).
+
+- A behavior change gets a regression test at the lowest level that can see
+  it. That level is unit. Tests stub `fetch` and never call a provider.
+- Before a PR: `npm test`, `npm run typecheck` and `npm run docs:links`.
+  `npm audit --omit=dev` runs in CI only.
 
 ## Git workflow
 
@@ -63,7 +96,7 @@ of the hook in CI too, and the docs-only patterns of both in line.
 
 ## Finishing
 
-1. Run `npm test` and `npm run typecheck` on the final head.
+1. Run `npm test`, `npm run typecheck` and `npm run docs:links` on the final head.
 2. **Done = an open non-draft PR** after implementation, verification and
    review; a draft still in progress is not done. Open the PR as a draft
    (`gh pr create --draft`). Once the checks pass, run the

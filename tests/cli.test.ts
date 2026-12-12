@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
-import { accountId, type Account, type LoginIO, type Provider } from '../src/types.ts';
+import { accountId, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
 import { fakeToolDeps, latestVersions, type FakeToolState } from './helpers/tools.ts';
 
 const NOW = new Date('2026-11-18T22:00:00Z');
@@ -67,6 +67,7 @@ function deps(): Partial<CliDeps> {
       return fn();
     },
     tools: toolDeps(),
+    grokCli: async () => null,
   };
 }
 
@@ -137,6 +138,59 @@ describe('aiu', () => {
     accounts = [{ provider: 'claude', label: 'personal' }];
     expect(await main([], deps())).toBe(0);
     expect(stdout).toContain('No credentials stored');
+  });
+});
+
+describe('aiu: Grok CLI usage', () => {
+  const grokUsage = async (): Promise<AccountUsage> => ({
+    account: { provider: 'grok', label: 'ja@pvachek.cz', identity: 'ja@pvachek.cz' },
+    status: 'ok',
+    plan: 'SuperGrok',
+    limits: [
+      {
+        label: 'Week',
+        kind: 'weekly',
+        percent: 20,
+        resetsAt: new Date('2026-12-16T13:46:48.882Z'),
+        severity: 'normal',
+        detail: 'Grok Build 14 % · Grok Bot 6 %',
+      },
+    ],
+  });
+
+  it('shows the signed-in grok CLI when no account was added with aiu login', async () => {
+    expect(await main([], { ...deps(), grokCli: grokUsage })).toBe(0);
+    expect(stdout).not.toContain('No accounts yet');
+    expect(stdout).toContain('ja@pvachek.cz');
+    expect(stdout).toContain(' 20 %');
+    expect(stdout).toContain('Grok Build 14 % · Grok Bot 6 %');
+  });
+
+  it('includes that account in --json', async () => {
+    expect(await main(['--json'], { ...deps(), grokCli: grokUsage })).toBe(0);
+    expect(JSON.parse(stdout).accounts[0]).toMatchObject({
+      id: 'grok/ja@pvachek.cz',
+      provider: 'grok',
+      plan: 'SuperGrok',
+      status: 'ok',
+    });
+  });
+
+  it('keeps an explicit grok login instead of the CLI session with the same label', async () => {
+    accounts = [{ provider: 'grok', label: 'ja@pvachek.cz' }];
+    credentials.set('grok/ja@pvachek.cz', { cookie: 'sso=abc', userAgent: 'test' });
+    const grok: Provider<unknown> = {
+      id: 'grok',
+      login: async () => ({ credentials: {} }),
+      needsRefresh: () => false,
+      refresh: async (stored) => stored,
+      fetchUsage: async () => ({
+        limits: [{ label: 'Week', kind: 'weekly', percent: 5, resetsAt: null, severity: 'normal' }],
+      }),
+    };
+    expect(await main([], { ...deps(), providers: { grok }, grokCli: grokUsage })).toBe(0);
+    expect(stdout).toContain('  5 %');
+    expect(stdout).not.toContain(' 20 %');
   });
 });
 

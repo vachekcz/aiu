@@ -209,7 +209,7 @@ export async function renderExample({ usages, activeIds, tools, interactive }: E
   tty.input.end('q');
   await picking;
   // Keep the colours, dropping the screen, cursor and line-clearing commands.
-  return toSvg(tty.output.read().toString().replace(/\x1b\[\??\d*[hlHJK]/g, ''));
+  return toSvg(tty.readOutput().replace(/\x1b\[\??\d*[hlHJK]/g, ''));
 }
 
 export const EXAMPLES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'examples');

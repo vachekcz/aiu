@@ -30,7 +30,7 @@ describe('interactive account picker', () => {
   it('uses the first inactive recommendation in CLI order and shows active accounts independently', async () => {
     const tty = terminal();
     const picking = pickAccount(accounts, new Set(['claude/personal', 'chatgpt/pro']), now, 'truecolor', tty.streams);
-    const frame = tty.output.read().toString();
+    const frame = tty.readOutput();
     tty.input.write('\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/work' });
     expect(frame).toContain('\x1b[48;2;');
@@ -112,7 +112,7 @@ describe('interactive account picker', () => {
       selectedId: 'claude/old',
       notice: 'Try\x1b[31m again\x1b[0m\n\x07',
     });
-    const frame = tty.output.read().toString();
+    const frame = tty.readOutput();
     tty.input.write('\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/old' });
     expect(frame).not.toContain('\x1b[31m');
@@ -205,7 +205,7 @@ describe('interactive account picker', () => {
     expect(tty.input.isPaused()).toBe(true);
     expect(tty.input.listenerCount('data')).toBe(0);
     expect(tty.output.listenerCount('resize')).toBe(0);
-    expect(tty.output.read().toString()).toContain('\x1b[?25h\x1b[?1049l');
+    expect(tty.readOutput()).toContain('\x1b[?25h\x1b[?1049l');
   });
 
   it('restores a previously flowing terminal on EOF', async () => {

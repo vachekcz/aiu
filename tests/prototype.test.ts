@@ -51,7 +51,7 @@ describe('overview prototype', () => {
     const tty = terminal();
     tty.output.isTTY = false;
     await runPrototype(tty.streams);
-    const frame = tty.output.read().toString();
+    const frame = tty.readOutput();
     expect(frame).not.toContain('\x1b');
     expect(frame.match(/Use now/g)).toHaveLength(1);
     expect(tty.input.isRaw).toBe(false);

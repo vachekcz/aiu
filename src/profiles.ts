@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -120,6 +121,57 @@ async function claudeHomes(email: string): Promise<string[]> {
   return matches;
 }
 
+/** A missing identity does not mean the active profile is safe to overwrite. */
+async function prepareLoginHome(provider: ProviderId, home: string): Promise<void> {
+  const active = currentHome(provider) ?? join(homedir(), provider === 'chatgpt' ? '.codex' : `.${provider}`);
+  const inUse = 'Sign in again in the current CLI profile before switching.';
+  if (home === resolve(active)) throw new Error(inUse);
+
+  // Check each managed component before creating anything below it.
+  for (const parent of [resolve(configDir(), 'profiles'), profileRoot(provider)]) {
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    if (!(await lstat(parent)).isDirectory()) throw new Error('Invalid CLI profile directory');
+  }
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  const target = await lstat(home, { bigint: true });
+  if (!target.isDirectory()) throw new Error('Invalid CLI profile directory');
+  // stat follows aliases, including symlinks that became live when the directory was created.
+  const current = await stat(active, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (current && current.dev === target.dev && current.ino === target.ino) throw new Error(inUse);
+}
+
+const KEYRING_SETTING = 'cli_auth_credentials_store = "keyring"';
+
+async function ensureCodexKeyring(home: string): Promise<void> {
+  const config = join(home, 'config.toml');
+  try {
+    await writeFile(config, KEYRING_SETTING + '\n', { flag: 'wx', mode: 0o600 });
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+
+  const invalid = 'Expected a regular Codex config.toml file without symlinks.';
+  const file = await open(config, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => {
+    throw new Error(invalid);
+  });
+  try {
+    if (!(await file.stat()).isFile()) throw new Error(invalid);
+    // Only accept the generated setting before other keys, tables or multiline strings.
+    const lines = (await file.readFile('utf8')).split(/\r?\n/).filter((line) => !/^[ \t]*(?:#.*)?$/.test(line));
+    const first = lines.shift() ?? '';
+    if (!/^[ \t]*cli_auth_credentials_store[ \t]*=[ \t]*"keyring"[ \t]*(?:#.*)?$/.test(first)
+      || lines.some((line) => line.includes('cli_auth_credentials_store'))) {
+      throw new Error(`Set ${KEYRING_SETTING} once at the top of the Codex profile's config.toml before signing in.`);
+    }
+  } finally {
+    await file.close();
+  }
+}
+
 export async function findProfile(
   account: Account, accounts: Account[], profiles: ProfileDeps, allowLogin: boolean, print: (message: string) => void,
 ): Promise<string | undefined> {
@@ -153,17 +205,8 @@ export async function findProfile(
   }
   if (conflict) throw new Error('This CLI profile belongs to a different account. Add the account under another label.');
   if (!allowLogin) throw new Error(`No signed-in profile. Run in a terminal: aiu switch ${accountId(account)}`);
-  if (home === currentHome(provider)) throw new Error('Sign in again in the current CLI profile before switching.');
-  await mkdir(home, { recursive: true, mode: 0o700 });
-  if (provider === 'chatgpt') {
-    const config = join(home, 'config.toml');
-    await writeFile(config, 'cli_auth_credentials_store = "keyring"\n', { flag: 'wx', mode: 0o600 }).catch(async (error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EEXIST') throw error;
-      if (!/^cli_auth_credentials_store\s*=\s*"keyring"\s*$/m.test(await readFile(config, 'utf8'))) {
-        throw new Error('Set cli_auth_credentials_store = "keyring" in the Codex profile before signing in.');
-      }
-    });
-  }
+  await prepareLoginHome(provider, home);
+  if (provider === 'chatgpt') await ensureCodexKeyring(home);
   print(`Sign in to ${email} in a separate CLI profile. Your current profile stays signed in.`);
   await profiles.login(provider, home, email);
   if (await signedInAs(home) !== email) throw new Error('Could not verify the selected login. Current profile unchanged.');

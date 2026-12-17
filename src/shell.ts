@@ -34,14 +34,23 @@ function aiu {
   return "$result"
 }`;
 
+function validateProfilePath(home: string): void {
+  if (/[\p{C}\p{Zl}\p{Zp}]/u.test(home)) throw new Error('Invalid CLI profile path');
+}
+
+export function quoteProfilePath(home: string): string {
+  validateProfilePath(home);
+  return `'${home.replaceAll("'", "'\\''")}'`;
+}
+
 export function applyHome(provider: ProviderId, home: string | undefined, out: (text: string) => void): boolean {
-  if (home && /[\x00-\x1f\x7f]/.test(home)) throw new Error('Invalid CLI profile path');
   const name = HOME_VARIABLE[provider];
   if (process.env.AIU_SWITCH_SHELL === '1') {
+    if (home) validateProfilePath(home);
     writeSync(3, `${name}=${home ?? ''}\n`);
     return true;
   }
-  const action = home ? `export ${name}='${home.replaceAll("'", "'\\''")}'` : `unset ${name}`;
+  const action = home ? `export ${name}=${quoteProfilePath(home)}` : `unset ${name}`;
   out(`To apply in this terminal, run:\n  ${action}\nFor one-step switching next time, run: eval "$(aiu shell)"`);
   return false;
 }

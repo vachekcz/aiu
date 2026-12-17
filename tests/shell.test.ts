@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { applyHome, SHELL_INIT } from '../src/shell.ts';
+import { applyHome, quoteProfilePath, SHELL_INIT } from '../src/shell.ts';
 
 describe('shell integration', () => {
   it.each(['/bin/zsh', '/bin/bash'])('applies only the approved variables in %s without evaluating paths', async (shell) => {
@@ -77,6 +77,17 @@ fi
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it.each(['/bin/zsh', '/bin/bash'])('scopes a Grok login to its quoted profile in %s', (shell) => {
+    const home = "/team's folder/$(echo injected)";
+    const output = execFileSync(shell, ['-c', `
+      function grok { echo "$GROK_HOME"; }
+      GROK_HOME=${quoteProfilePath(home)} grok login
+      echo "$GROK_HOME"
+    `], { encoding: 'utf8', env: { GROK_HOME: '/current' } });
+    expect(output).toBe(`${home}\n/current\n`);
+    expect(() => quoteProfilePath('/bad\npath')).toThrow('Invalid CLI profile path');
   });
 
   it('prints a safely quoted fallback for a plain process and rejects embedded newlines', () => {

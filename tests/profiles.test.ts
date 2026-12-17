@@ -92,6 +92,68 @@ describe('profile selection', () => {
     expect(profiles.login).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    'cli_auth_credentials_store = "file"\n[profiles.secondary]\ncli_auth_credentials_store = "keyring"',
+    '[profiles.secondary]\ncli_auth_credentials_store = "keyring"',
+    'instructions = """\ncli_auth_credentials_store = "keyring"\n"""',
+    'cli_auth_credentials_store = "keyring"\ncli_auth_credentials_store = "file"',
+  ])('refuses ambiguous or non-root Codex keyring settings: %s', async (content) => {
+    const account: Account = { ...work, provider: 'chatgpt' };
+    const home = join(dir, 'profiles', 'chatgpt', 'work');
+    await mkdir(home, { recursive: true });
+    const config = join(home, 'config.toml');
+    await writeFile(config, content);
+    await expect(findProfile(account, [account], profiles, true, vi.fn())).rejects.toThrow('keyring');
+    expect(profiles.login).not.toHaveBeenCalled();
+    expect(await readFile(config, 'utf8')).toBe(content);
+  });
+
+  it('accepts a root keyring setting before Codex-generated tables', async () => {
+    const account: Account = { ...work, provider: 'chatgpt' };
+    const home = join(dir, 'profiles', 'chatgpt', 'work');
+    await mkdir(home, { recursive: true });
+    const content = '# Codex\n\ncli_auth_credentials_store = "keyring"\n[projects."/example"]\ntrust_level = "trusted"\n';
+    await writeFile(join(home, 'config.toml'), content);
+    profiles.login = vi.fn(async () => { profiles.email = async () => work.identity!; });
+    expect(await findProfile(account, [account], profiles, true, vi.fn())).toBe(home);
+    expect(profiles.login).toHaveBeenCalledOnce();
+    expect(await readFile(join(home, 'config.toml'), 'utf8')).toBe(content);
+  });
+
+  it('refuses a symlinked Codex configuration even if its target currently uses the keyring', async () => {
+    const account: Account = { ...work, provider: 'chatgpt' };
+    const home = join(dir, 'profiles', 'chatgpt', 'work');
+    await mkdir(home, { recursive: true });
+    const other = join(dir, 'other.toml');
+    await writeFile(other, 'cli_auth_credentials_store = "keyring"\n');
+    await symlink(other, join(home, 'config.toml'));
+    await expect(findProfile(account, [account], profiles, true, vi.fn())).rejects.toThrow('config.toml');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it('never creates a Codex configuration through a symlinked managed parent', async () => {
+    const account: Account = { ...work, provider: 'chatgpt' };
+    await mkdir(join(dir, 'profiles'));
+    await symlink(dir, join(dir, 'profiles', 'chatgpt'));
+    await expect(findProfile(account, [account], profiles, true, vi.fn())).rejects.toThrow('Invalid CLI profile');
+    await expect(readFile(join(dir, 'work', 'config.toml'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it.each(['trailing slash', 'dot segments', 'symlink', 'default symlink'])('never signs in over an unverified active profile via %s', async (alias) => {
+    const home = join(dir, 'profiles', 'claude', 'work');
+    await mkdir(home, { recursive: true });
+    if (alias === 'trailing slash') vi.stubEnv('CLAUDE_CONFIG_DIR', home + '/');
+    if (alias === 'dot segments') vi.stubEnv('CLAUDE_CONFIG_DIR', home + '/missing/..');
+    if (alias === 'symlink' || alias === 'default symlink') {
+      const link = join(dir, '.claude');
+      await symlink(home, link);
+      if (alias === 'symlink') vi.stubEnv('CLAUDE_CONFIG_DIR', link);
+    }
+    await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('current CLI profile');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
   it('rejects a wrong native login without returning a directory', async () => {
     profiles.email = async () => 'other@example.com';
     await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('unchanged');

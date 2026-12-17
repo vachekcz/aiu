@@ -10,7 +10,7 @@ import { pickAccount } from './picker.ts';
 import { accountEmail, activeAccounts, grokHomes, matchingAccounts, nativeProfiles } from './profiles.ts';
 import { providers as defaultProviders } from './providers/index.ts';
 import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
-import { applyHome, SHELL_INIT } from './shell.ts';
+import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
 import { pickAndSwitch, switchCommand, type SwitchDeps, type UsageState } from './switch.ts';
@@ -48,7 +48,7 @@ Usage accounts
   aiu accounts                     List stored accounts
   aiu remove <provider>/<label>    Forget a usage login and keep its CLI profile
   Labels default to the login e-mail. A grok.com cookie requires --name.
-  For a Grok CLI login, run grok login in the relevant profile.
+  Run grok login for Grok CLI. To renew, use the command on the expired row.
 
 Updates
   aiu update [${TOOL_IDS.join('|')}]...  Update named tools or all installed tools`;
@@ -137,13 +137,22 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
       refreshTimeoutMs: REFRESH_TIMEOUT_MS,
       lock: deps.lock,
     }),
-    Promise.all(homes.map((home) => deps.grokCli(home).catch(
-      (error: unknown): AccountUsage => ({
-        account: { provider: 'grok', label: 'cli' },
-        status: 'error',
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    ))),
+    Promise.all(homes.map(async (home, index): Promise<AccountUsage | null> => {
+      try {
+        const row = await deps.grokCli(home);
+        // Only the first profile is active. A bare grok login would replace that profile's login.
+        if (index > 0 && row?.status === 'error' && row.loginRequired) {
+          return { ...row, hint: `GROK_HOME=${quoteProfilePath(home)} grok login` };
+        }
+        return row;
+      } catch (error) {
+        return {
+          account: { provider: 'grok', label: 'cli' },
+          status: 'error',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    })),
     activeAccounts(accounts.filter((account) => account.provider !== 'grok'), deps.profiles),
     versions,
   ]);
@@ -158,7 +167,8 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
   }
   // An explicitly stored grok.com cookie takes precedence over a CLI row with the same id.
   for (const row of grok) {
-    if (row && !manualLogins.has(accountId(row.account))) manualLogins.set(accountId(row.account), 'grok login');
+    if (!row || manualLogins.has(accountId(row.account))) continue;
+    manualLogins.set(accountId(row.account), row.status === 'error' && row.hint ? row.hint : 'grok login');
   }
   return { usages, activeIds, tools, manualLogins };
 }
@@ -268,7 +278,7 @@ async function login(deps: CliDeps, providerName: string | undefined, name: stri
 }
 
 /** Replace only the selected usage login, after checking the new identity and limits. */
-async function reauthorize(deps: CliDeps, account: Account): Promise<AccountUsage> {
+async function reauthorize(deps: CliDeps, account: Account) {
   const provider = deps.providers[account.provider];
   const id = accountId(account);
   const email = accountEmail(account);
@@ -306,7 +316,8 @@ async function reauthorize(deps: CliDeps, account: Account): Promise<AccountUsag
         throw new Error('Could not save the new login to Keychain.');
       });
     });
-    return { account, status: 'ok', ...snapshot };
+    // A completed Keychain write cannot be cancelled. Keep its limits, but stop before switching.
+    return { usage: { account, status: 'ok' as const, ...snapshot }, cancelled: signal.aborted };
   } finally {
     process.off('SIGINT', cancel);
   }

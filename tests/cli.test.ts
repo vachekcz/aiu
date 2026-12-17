@@ -641,6 +641,28 @@ describe('aiu switch', () => {
     expect(stdout).toContain('5h 85% left');
   });
 
+  it.each(['saving credentials', 'releasing the lock'])('cancels the switch after Ctrl+C while %s', async (when) => {
+    const id = 'claude/other';
+    credentials.delete(id);
+    options.providers!.claude!.login = async () => ({ identity: 'other@example.com', credentials: { token: 'new' } });
+    options.saveCredentials = async (account, value) => {
+      if (when === 'saving credentials') process.emit('SIGINT', 'SIGINT');
+      credentials.set(account, value);
+    };
+    options.lock = async (name, fn) => {
+      const result = await fn();
+      if (when === 'releasing the lock' && name === 'claude__other' && credentials.has(id)) process.emit('SIGINT', 'SIGINT');
+      return result;
+    };
+    pick.mockResolvedValueOnce({ action: 'switch', id });
+    expect(await main([], options)).toBe(0);
+    expect(credentials.get(id)).toEqual({ token: 'new' });
+    expect(apply).not.toHaveBeenCalled();
+    expect(options.profiles!.login).not.toHaveBeenCalled();
+    expect(pick.mock.calls[1]![0][1]).toMatchObject({ status: 'ok' });
+    expect(pick.mock.calls[1]![4]).toMatchObject({ selectedId: id, notice: expect.stringMatching(/login saved.*cancel/i) });
+  });
+
   it('repairs missing usage credentials even for the active CLI profile', async () => {
     const id = 'claude/main';
     credentials.delete(id);
@@ -733,6 +755,38 @@ describe('aiu switch', () => {
     expect(pick.mock.calls[1]![4]!.notice).toContain('grok login');
     expect(options.profiles!.login).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('directs every expired Grok login hint to the correct profile, including quoted paths', async () => {
+    accounts = [];
+    vi.stubEnv('GROK_HOME', '/current');
+    const original = "/old team's/$(echo injected)";
+    const command = "GROK_HOME='/old team'\\''s/$(echo injected)' grok login";
+    options.grokHomes = async () => ['/current', original];
+    options.grokCli = async (home) => {
+      const email = home === original ? 'old@example.com' : 'active@example.com';
+      return {
+        account: { provider: 'grok', label: email, identity: email },
+        status: 'error', message: 'Login expired', loginRequired: true, hint: 'grok login',
+      };
+    };
+    expect(await main(['--json'], options)).toBe(0);
+    expect(JSON.parse(stdout).accounts).toMatchObject([
+      { active: true, hint: 'grok login' }, { active: false, hint: command },
+    ]);
+    stdout = '';
+    expect(await main(['-p'], options)).toBe(0);
+    expect(stdout).toContain(command);
+    const id = 'grok/old@example.com';
+    pick.mockResolvedValueOnce({ action: 'switch', id });
+    expect(await main([], options)).toBe(0);
+    expect(pick.mock.calls[0]![4]!.manualLogins?.get(id)).toBe(command);
+    expect(pick.mock.calls[1]![4]!.notice).toContain(command);
+    expect(await main(['switch', id], options)).toBe(1);
+    expect(stderr).toContain(command);
+    expect(process.env.GROK_HOME).toBe('/current');
+    expect(apply).not.toHaveBeenCalled();
+    expect(options.profiles!.login).not.toHaveBeenCalled();
   });
 
   it('resumes on the same row if a separate CLI login is cancelled', async () => {

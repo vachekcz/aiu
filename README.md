@@ -106,6 +106,7 @@ renew it and switch. For Claude and ChatGPT, `aiu` checks the e-mail and loads t
 limits before saving the login under the existing label. For ChatGPT it also checks
 the subscription ID when available. After **R**, the cursor stays on the account even
 if the refreshed limits change the order. Ctrl+C during authorization returns to the picker.
+If the new login was already saved, the picker keeps its updated limits and cancels the switch.
 
 When `aiu` cannot verify an account automatically, use the manual login command on the
 expired row. A full usage window or a network error does not trigger reauthorization.
@@ -117,7 +118,8 @@ from the billing endpoint the CLI uses, with the access token already in `~/.gro
 `$GROK_HOME/auth.json`). It does not refresh the token or write the file back. The row is labelled with the
 account e-mail. The Week bar in the first image is that whole pool. `Grok Build 16 % · Grok Bot 6 %` is
 the same 22 % split by product, the CLI and chat on grok.com. When the token has expired, the row says
-`Login expired` and you can run `grok login` in the relevant profile.
+`Login expired`. Run the command shown on that row. For an inactive profile, keep the
+`GROK_HOME='…'` prefix so `grok login` targets the selected profile.
 
 Use `aiu login grok --name <label>` for a separate grok.com session. It stores the `cookie` header
 and user agent of a logged-in grok.com tab (the command prints where to copy them). Paid plans show
@@ -230,8 +232,11 @@ tools and exits with code 1 if any update failed.
 - Usage logins created by `aiu login` live in macOS Keychain under service `ai-usage`.
 - `~/.config/ai-usage/accounts.json` stores account labels and identities.
 - New CLI profiles live under `~/.config/ai-usage/profiles/<provider>/<label>`. Each CLI manages
-  its own login. New Codex profiles use the system keyring. Grok CLI manages its own `auth.json`.
-  `aiu remove` removes the usage login and leaves CLI profiles intact.
+  its own login. Grok CLI manages its own `auth.json`. `aiu remove` removes the usage login
+  and leaves CLI profiles intact.
+- New Codex profiles use the system keyring. Before starting a Codex login in an existing
+  managed profile, `aiu` requires `cli_auth_credentials_store = "keyring"` as the first
+  setting in a regular `config.toml` file. Keep that setting unique and above any tables.
 
 The usage endpoints are unofficial and may change without notice.
 

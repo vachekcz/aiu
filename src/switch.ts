@@ -34,7 +34,7 @@ function remaining(usage: AccountUsage): string {
   return parts.length ? `  ·  ${parts.join('  ·  ')}` : '';
 }
 
-type Reauthorize = (account: Account) => Promise<AccountUsage>;
+type Reauthorize = (account: Account) => Promise<{ usage: AccountUsage; cancelled: boolean }>;
 
 async function selectAccount(
   deps: SwitchDeps, state: UsageState, { id, action }: PickerAction, allowLogin: boolean, reauthorize: Reauthorize,
@@ -47,8 +47,9 @@ async function selectAccount(
     const manual = manualLogins.get(id);
     if (manual) throw new Error(`Sign in again with: ${manual}`);
     if (!allowLogin) throw new Error(`Login required. Run in a terminal: aiu switch ${id}`);
-    const updated = await reauthorize(account);
+    const { usage: updated, cancelled } = await reauthorize(account);
     state.usages = usages.map((row) => row === target ? updated : row);
+    if (cancelled) throw new Error('Usage login saved. Action cancelled before switching profiles.');
     target = updated;
     if (action === 'reauthorize') return 'renewed';
   }

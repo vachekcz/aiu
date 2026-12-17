@@ -267,6 +267,12 @@ The usage endpoints are unofficial and may change without notice.
 
 ## Development
 
+Run `npm run prototype` to try the three-panel overview with the example accounts and tool
+versions from this README. It needs an 80 × 22 terminal. At 107 columns or more it shows
+both usage bars. Use ↑/↓ to select an account, Enter to switch in memory, R to preview
+reauthorization, and Q or Esc to exit. Nothing connects to a provider, changes a real
+profile or persists after exit. Piping the output prints one frame.
+
 ```bash
 npm test
 npm run typecheck

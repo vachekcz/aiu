@@ -13,6 +13,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "prototype": "node scripts/prototype.ts",
     "docs:examples": "node scripts/readme-examples.ts",
     "docs:links": "node scripts/check-doc-links.cjs --exclude docs/superpowers",
     "hooks:install": "bash scripts/setup-hooks.sh",

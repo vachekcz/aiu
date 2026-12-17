@@ -85,13 +85,13 @@ export async function pickAccount(
     if (!showFeedback) height++;
     const focus = id ? body.findIndex((line) => line.id === id) : 0;
     const end = id ? body.findLastIndex((line) => line.id === id) + 1 : 0;
-    // Pin the cursor and the account name (which can wrap onto the second line).
     maxOffset = Math.max(0, end - focus - height);
     offset = Math.min(offset, maxOffset);
     if (maxOffset) {
       const scroll = !offset ? '↓ More' : offset === maxOffset ? '↑ Back' : '↑↓ More';
       footer[0] = footer[0]!.replace(MOVE, '  ' + scroll);
-      body.splice(focus + 2, offset);
+      // At the minimum 38×8 size, the markers and a 64-character label take up to three of five rows.
+      body.splice(focus + 3, offset);
     }
     if (showFeedback) footer.unshift(feedback);
     // At the ends, bring the advice or the tools back into view. Always keep the cursor visible.

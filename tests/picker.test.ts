@@ -232,6 +232,27 @@ describe('interactive account picker', () => {
     }
   });
 
+  it.each(['com', 'cat'])('keeps the distinguishing .%s suffix of a 64-character label while scrolling', async (suffix) => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    tty.output.rows = 8;
+    const { astra, limit } = usageBuilders(now);
+    const prefix = 'long-company-teams-with-multiple-identities@customer.example.';
+    const rows = ['com', 'cat'].map((ending) => ok('chatgpt', prefix + ending, [
+      session(40, 2), week(100, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
+    ]));
+    const selectedId = 'chatgpt/' + prefix + suffix;
+    const picking = pickAccount(rows, new Set(), now, 'none', { ...tty.streams, selectedId });
+    const before = tty.screen();
+    tty.input.write('\x1b[B');
+    const after = tty.screen();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id: selectedId });
+    expect(before).toContain('↓ More');
+    expect(after).not.toBe(before);
+    expect(after.replace(/[│\s]/g, '')).toContain(prefix + suffix);
+  });
+
   it('can reopen on the same terminal with a long notice and two lines of contextual actions', async () => {
     const tty = terminal();
     const first = pickAccount(accounts, new Set(), now, 'none', tty.streams);

@@ -139,6 +139,8 @@ the current Grok profile and disables Grok switching.
 The picker and [printed table](docs/examples/typical.svg) share the same framed sections.
 On narrow terminals the bars take less space, and when the columns no longer fit,
 each value appears next to its label. The picker follows the selected account as you resize.
+If an account is taller than the screen, use ↓ More and ↑ Back to read its details
+before moving to another account.
 
 `Use now` shows one recommendation per service. `Switch to` points to the recommended account.
 `Keep using` means that account is already active. When no account is usable, the row shows
@@ -151,7 +153,8 @@ their 5h window left come last, because they would stop again within minutes, an
 weekly limit come after those with one. When an account due earlier is only waiting for its 5h window,
 the line says when to switch back to it.
 
-`Accounts` groups accounts by service and orders them by weekly reset. In `aiu -p`,
+`Accounts` groups accounts by service and orders them by reset time. Grok accounts
+with a monthly allowance show `Month` in place of `Week`. In `aiu -p`,
 login commands too long for the frame appear below it so you can copy the entire command.
 
 | Symbol | Meaning |
@@ -160,7 +163,7 @@ login commands too long for the frame appear below it so you can copy the entire
 | `✓` | Active CLI account in this terminal |
 | `★` | Recommended account, which may also be active |
 | `‖` | Waiting for the 5h window to reset |
-| `✗` | Weekly allowance used up |
+| `✗` | Weekly or monthly allowance used up |
 | `!` | Could not load usage. A login command appears when available. |
 
 - **Usage bars** turn orange at 50 % and red at 80 %. A dash means the service has no
@@ -168,7 +171,7 @@ login commands too long for the frame appear below it so you can copy the entire
 - **Model columns** show individual limits. For a used-up model, `✗ used` means it resets
   with the weekly allowance. A countdown gives a separate reset time and `✗ unknown` means
   the time is unavailable. `Fable first` marks the first account with room for Fable.
-- **Burn** shows how much weekly allowance remains. The colour reflects the hourly pace
+- **Burn** shows how much allowance remains for the period. The colour reflects the hourly pace
   needed to spend it before the reset. The note shows that pace from 1.5 %/h. For Grok,
   the note instead shows the breakdown by product.
 

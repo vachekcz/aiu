@@ -64,6 +64,8 @@ export async function pickAccount(
   let message = stripVTControlCharacters(notice ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim();
   const small = () => (output.columns || 80) <= MOVE.length + RENEW_AND_SWITCH.length || (output.rows || 24) < 8;
   let start = 0;
+  let offset = 0;
+  let maxOffset = 0;
   const draw = () => {
     if (small()) {
       output.write('\x1b[HEnlarge terminal or press Esc\x1b[J');
@@ -71,19 +73,27 @@ export async function pickAccount(
     }
     if (columns() !== width) {
       width = columns();
+      offset = 0;
       layout = layoutOverview(rows, now, { activeIds, tools, width });
     }
     const id = choices[selected];
     const feedback = message.length > width ? message.slice(0, width - 1) + '…' : message || status;
-    const footer = [feedback, ...controls(byId.get(id), activeIds.has(id), manualLogins?.get(id), width)];
-    let height = (output.rows || 24) - footer.length;
+    const footer = controls(byId.get(id), activeIds.has(id), manualLogins?.get(id), width);
+    let height = (output.rows || 24) - footer.length - 1;
     const body = renderPicker(layout.panels, color, width, height, id);
-    if (!feedback && body.length > height) {
-      footer.shift();
-      height++;
-    }
+    const showFeedback = !!feedback || body.length <= height;
+    if (!showFeedback) height++;
     const focus = id ? body.findIndex((line) => line.id === id) : 0;
     const end = id ? body.findLastIndex((line) => line.id === id) + 1 : 0;
+    // Pin the cursor and the account name (which can wrap onto the second line).
+    maxOffset = Math.max(0, end - focus - height);
+    offset = Math.min(offset, maxOffset);
+    if (maxOffset) {
+      const scroll = !offset ? '↓ More' : offset === maxOffset ? '↑ Back' : '↑↓ More';
+      footer[0] = footer[0]!.replace(MOVE, '  ' + scroll);
+      body.splice(focus + 2, offset);
+    }
+    if (showFeedback) footer.unshift(feedback);
     // At the ends, bring the advice or the tools back into view. Always keep the cursor visible.
     if (selected === 0) start = 0;
     else if (selected === choices.length - 1) start = focus - 2;
@@ -97,9 +107,16 @@ export async function pickAccount(
     const id = choices[selected];
     if (id && (key.name === 'return' || key.name === 'enter')) return { action: 'switch', id };
     if (id && !key.ctrl && !key.meta && key.name === 'r' && !manualLogins?.has(id)) return { action: 'reauthorize', id };
-    if (key.name === 'up') selected = selected <= 0 ? choices.length - 1 : selected - 1;
-    else if (key.name === 'down') selected = (selected + 1) % choices.length;
-    else return;
+    if (key.name !== 'up' && key.name !== 'down') return;
+    const direction = key.name === 'up' ? -1 : 1;
+    if (offset + direction >= 0 && offset + direction <= maxOffset) {
+      offset += direction;
+    } else {
+      offset = 0;
+      selected = direction < 0
+        ? (selected <= 0 ? choices.length - 1 : selected - 1)
+        : (selected + 1) % choices.length;
+    }
     message = '';
     draw();
   });

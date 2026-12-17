@@ -184,6 +184,54 @@ describe('interactive account picker', () => {
     expect(frame.split('\n').length).toBeLessThanOrEqual(10);
   });
 
+  it('points to the printed login command when an automatic login hint would split', async () => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    const row = {
+      ...failed('claude', 'team@example.com', 'Login expired', 'aiu login claude --name team@example.com'),
+      loginRequired: true as const,
+    };
+    const picking = pickAccount([row], new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/team@example.com' });
+    const frame = tty.screen();
+    tty.input.write('r');
+    expect(await picking).toEqual({ action: 'reauthorize', id: 'claude/team@example.com' });
+    expect(frame).toContain('aiu -p');
+    expect(frame).not.toContain('aiu log');
+    expect(frame).toContain('Enter Reauthorize & switch');
+  });
+
+  it('scrolls through a tall account before moving the selection on a 38×8 screen', async () => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    tty.output.rows = 8;
+    const { astra, limit } = usageBuilders(now);
+    const label = 'long-account-name@example.com';
+    const row = ok('chatgpt', label, [
+      session(40, 2), week(23, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
+    ]);
+    const id = 'chatgpt/' + label;
+    const picking = pickAccount([row], new Set([id]), now, 'none', tty.streams);
+    const frames = [tty.screen()];
+    for (let i = 0; i < 15 && !frames.at(-1)!.includes('GPT-6 Pro first'); i++) {
+      tty.input.write('\x1b[B');
+      frames.push(tty.screen());
+    }
+    tty.input.write('\x1b[A');
+    const previous = tty.screen();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id });
+    expect(frames[0]).toContain('↓ More');
+    expect(frames.at(-1)).toContain('GPT-6 Pro first');
+    expect(frames.join('\n')).toMatch(/Resets in 12h 0m.*Burn +77 %/s);
+    expect(previous).toBe(frames.at(-2));
+    for (const frame of frames) {
+      expect(frame).toContain('❯');
+      expect(frame).toContain(label);
+      expect(frame.split('\n').length).toBeLessThanOrEqual(8);
+      expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
+    }
+  });
+
   it('can reopen on the same terminal with a long notice and two lines of contextual actions', async () => {
     const tty = terminal();
     const first = pickAccount(accounts, new Set(), now, 'none', tty.streams);

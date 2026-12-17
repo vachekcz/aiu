@@ -181,6 +181,18 @@ describe('renderOverview', () => {
     expect(output).not.toContain('✓ ! main');
   });
 
+  it('uses the reported allowance period for both the recommendation and the account', () => {
+    const monthly = ok('grok', 'cli', [week(100, 48, 'Month')]);
+    const output = plain([monthly]);
+    expect(output).toMatch(/✗ Grok +Month full +cli/);
+    expect(output).toMatch(/Grok +Month +Resets in/);
+    expect(output).toContain('month used up · back in 2d 0h');
+    expect(output).not.toMatch(/week/i);
+    const mixed = plain([monthly, ok('grok', 'web', [week(21, 12, 'Week')])]);
+    expect(mixed).toMatch(/web +Week +[█░]+ +21 %/);
+    expect(mixed).toMatch(/cli +Month +[█░]+ +100 %/);
+  });
+
   it('names the account to use now, then lists accounts by weekly reset with shared columns', () => {
     const output = plain([
       claude('dotidot', [session(3, 4.5), week(9, 163), fable(0, 163)]),
@@ -352,9 +364,10 @@ describe('renderOverview', () => {
     const output = renderOverview(rows, now, { width: 48, color: 'none' });
     expect(output.split('\n').filter(Boolean).every((line) => line.length === 48)).toBe(true);
     expect(output).toContain(label);
-    expect(output).toContain('Fable');
-    expect(output).toContain('50 %');
-    expect(output).toContain('12h 0m');
+    expect(output).toMatch(/Week +[█░]+ +23 %/);
+    expect(output).toMatch(/Fable +50 %/);
+    expect(output).toContain('Resets in 12h 0m');
+    expect(output).toMatch(/Burn +77 %/);
     expect(output).not.toContain('\x1b');
   });
 

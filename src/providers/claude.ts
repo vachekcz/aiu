@@ -123,27 +123,33 @@ export const claudeProvider: Provider<ClaudeCredentials> = {
   reportsIdentity: true,
 
   async login(io) {
+    io.signal?.throwIfAborted();
     const { verifier, challenge } = createPkce();
     const state = createState();
-    io.print('Sign in with the Claude account you want to add.');
-    io.print('Tip: to add a different account, switch accounts on claude.ai first or use a private window.');
+    io.print('Sign in to Claude in your browser.');
+    io.print('To use a different account, switch accounts on claude.ai first or use a private window.');
     const url = buildClaudeAuthorizeUrl(challenge, state);
     io.print(`If the browser does not open, visit:\n${url}`);
     await io.openUrl(url);
 
-    const pasted = (await io.prompt('Paste the code shown after login: ')).trim();
+    io.signal?.throwIfAborted();
+    const pasted = (await io.prompt('Paste the code shown after login: ', { secret: true })).trim();
+    io.signal?.throwIfAborted();
     const [code, returnedState] = pasted.split('#');
     if (!code || !returnedState) throw new Error('Paste the whole code shown after login, including the part after "#"');
     if (returnedState !== state) throw new Error('OAuth state mismatch');
 
-    const tokens = await requestTokens({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: REDIRECT_URI,
-      client_id: CLIENT_ID,
-      code_verifier: verifier,
-      state,
-    });
+    const tokens = await requestTokens(
+      {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: REDIRECT_URI,
+        client_id: CLIENT_ID,
+        code_verifier: verifier,
+        state,
+      },
+      io.signal,
+    );
     const identity = asString(asRecord(tokens.account)?.email_address) ?? undefined;
     return { credentials: credentialsFrom(tokens), ...(identity ? { identity } : {}) };
   },

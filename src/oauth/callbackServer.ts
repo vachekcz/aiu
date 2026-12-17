@@ -5,6 +5,7 @@ export interface CallbackOptions {
   path: string;
   expectedState: string;
   timeoutMs: number;
+  signal?: AbortSignal;
 }
 
 const page = (message: string) =>
@@ -14,15 +15,12 @@ const page = (message: string) =>
  * One-shot local HTTP server receiving the OAuth redirect.
  * `ready` settles once the port is bound; `code` resolves with the authorization code.
  */
-export function waitForOAuthCallback(options: CallbackOptions): { ready: Promise<void>; code: Promise<string> } {
-  let resolveCode!: (code: string) => void;
-  let rejectCode!: (error: Error) => void;
-  const code = new Promise<string>((resolve, reject) => {
-    resolveCode = resolve;
-    rejectCode = reject;
-  });
-  // Callers may await `ready` first; a failed bind must not surface as an unhandled rejection here.
-  code.catch(() => undefined);
+export function waitForOAuthCallback(options: CallbackOptions) {
+  const ready = Promise.withResolvers<void>();
+  const code = Promise.withResolvers<string>();
+  // Either promise may reject before the caller starts awaiting it.
+  ready.promise.catch(() => undefined);
+  code.promise.catch(() => undefined);
 
   const server = createServer((request, response) => {
     let url: URL;
@@ -38,44 +36,60 @@ export function waitForOAuthCallback(options: CallbackOptions): { ready: Promise
     }
     const finish = (status: number, message: string, outcome: () => void) => {
       response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' }).end(page(message));
-      clearTimeout(timer);
-      server.close();
+      close();
       outcome();
     };
     const providerError = url.searchParams.get('error');
     if (providerError) {
       finish(400, 'Login was cancelled or refused. Return to the terminal.', () =>
-        rejectCode(new Error(`Login failed: ${providerError}`)),
+        code.reject(new Error(providerError === 'access_denied' ? 'Login failed: access_denied' : 'Login failed')),
       );
       return;
     }
     const receivedCode = url.searchParams.get('code');
     if (url.searchParams.get('state') !== options.expectedState || !receivedCode) {
       finish(400, 'Login failed: state mismatch. Return to the terminal.', () =>
-        rejectCode(new Error('OAuth state mismatch')),
+        code.reject(new Error('OAuth state mismatch')),
       );
       return;
     }
-    finish(200, 'Login complete. You can close this tab and return to the terminal.', () => resolveCode(receivedCode));
+    finish(200, 'Login complete. You can close this tab and return to the terminal.', () => code.resolve(receivedCode));
   });
 
-  const timer = setTimeout(() => {
+  let closed = false;
+  const timer = setTimeout(() => fail(new Error('Timed out waiting for the browser login')), options.timeoutMs);
+  const cancel = () => fail(new DOMException('Login cancelled', 'AbortError'));
+  function close() {
+    closed = true;
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', cancel);
     server.close();
-    rejectCode(new Error('Timed out waiting for the browser login'));
-  }, options.timeoutMs);
+  }
+  function fail(error: Error) {
+    if (closed) return;
+    close();
+    server.closeAllConnections();
+    ready.reject(error);
+    code.reject(error);
+  }
 
-  const ready = new Promise<void>((resolve, reject) => {
+  if (options.signal?.aborted) {
+    cancel();
+  } else {
+    options.signal?.addEventListener('abort', cancel, { once: true });
     server.once('error', (error: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
-      const failure =
+      fail(
         error.code === 'EADDRINUSE'
           ? new Error(`Port ${options.port} is busy — is \`codex login\` running?`)
-          : error;
-      rejectCode(failure);
-      reject(failure);
+          : error,
+      );
     });
-    server.listen(options.port, '127.0.0.1', () => resolve());
-  });
+    try {
+      server.listen(options.port, '127.0.0.1', () => ready.resolve());
+    } catch {
+      fail(new Error('Could not start the browser login callback'));
+    }
+  }
 
-  return { ready, code };
+  return { ready: ready.promise, code: code.promise, cancel };
 }

@@ -26,7 +26,7 @@ class TimeoutError extends Error {}
 /** Name of the per-account lock that guards token refreshes. */
 export const lockName = (id: string): string => id.replaceAll('/', '__');
 
-const loginHint = (account: Account) => `aiu login ${account.provider} --name ${account.label}`;
+export const loginHint = (account: Account) => `aiu login ${account.provider} --name ${account.label}`;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -73,7 +73,7 @@ function errorUsage(account: Account, error: unknown): AccountUsage {
     account,
     status: 'error',
     message,
-    ...(hint ? { hint } : {}),
+    ...(hint ? { hint, loginRequired: true } : {}),
   });
   if (error instanceof MissingCredentialsError) return row('No credentials stored', loginHint(account));
   if (error instanceof AuthExpiredError) return row('Login expired', loginHint(account));

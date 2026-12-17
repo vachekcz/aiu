@@ -30,6 +30,9 @@ export interface Account {
   identity?: string;
 }
 
+// Labels are also Keychain item names and directory names under the CLI profile root.
+export const LABEL_PATTERN = /^[a-z0-9][a-z0-9_.@+-]{0,63}$/;
+
 export const accountId = (account: Pick<Account, 'provider' | 'label'>): string =>
   `${account.provider}/${account.label}`;
 
@@ -40,9 +43,12 @@ export interface UsageSnapshot {
 
 export type AccountUsage =
   | { account: Account; status: 'ok'; plan?: string; limits: Limit[] }
-  | { account: Account; status: 'error'; message: string; hint?: string };
+  | { account: Account; status: 'error'; message: string; hint?: string; loginRequired?: true };
+
+export const needsLogin = (usage: AccountUsage): boolean => usage.status === 'error' && usage.loginRequired === true;
 
 export interface LoginIO {
+  signal?: AbortSignal;
   print(message: string): void;
   /** With secret, the typed or pasted answer is not echoed to the terminal. */
   prompt(question: string, options?: { secret?: boolean }): Promise<string>;
@@ -58,6 +64,8 @@ export interface Provider<C> {
   id: ProviderId;
   /** login() returns the account e-mail as identity, so `aiu login` can label the account without --name. */
   reportsIdentity?: boolean;
+  /** Verify a provider-specific subscription identifier in addition to the e-mail on re-login. */
+  sameSubscription?(previous: C, next: C): boolean;
   login(io: LoginIO): Promise<LoginResult<C>>;
   needsRefresh(credentials: C, now: Date): boolean;
   /** Throws AuthExpiredError when the provider rejects the refresh token. */

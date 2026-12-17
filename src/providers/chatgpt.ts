@@ -130,6 +130,7 @@ function credentialsFrom(tokens: Record<string, unknown>, previous?: ChatGptCred
 export const chatgptProvider: Provider<ChatGptCredentials> = {
   id: 'chatgpt',
   reportsIdentity: true,
+  sameSubscription: (previous, next) => previous.accountId === next.accountId,
 
   async login(io) {
     const { verifier, challenge } = createPkce();
@@ -153,14 +154,23 @@ export const chatgptProvider: Provider<ChatGptCredentials> = {
       path: CALLBACK_PATH,
       expectedState: state,
       timeoutMs: LOGIN_TIMEOUT_MS,
+      signal: io.signal,
     });
     await callback.ready;
-    io.print('Sign in with the ChatGPT account you want to add.');
-    io.print(`If the browser does not open, visit:\n${url}`);
-    await io.openUrl(url.toString());
-    const code = await callback.code;
+    let code: string;
+    try {
+      io.signal?.throwIfAborted();
+      io.print('Sign in to ChatGPT in your browser.');
+      io.print(`If the browser does not open, visit:\n${url}`);
+      [code] = await Promise.all([callback.code, io.openUrl(url.toString())]);
+    } finally {
+      // Also release the port if opening the browser failed before the redirect.
+      callback.cancel();
+    }
 
+    io.signal?.throwIfAborted();
     const tokens = await requestTokens({
+      signal: io.signal,
       contentType: 'application/x-www-form-urlencoded',
       body: new URLSearchParams({
         grant_type: 'authorization_code',

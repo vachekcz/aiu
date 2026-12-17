@@ -97,6 +97,23 @@ function fakeIO(pasted: (state: string) => string): LoginIO & { opened: string[]
 }
 
 describe('claudeProvider.login', () => {
+  it('does not open a browser for an already cancelled login', async () => {
+    const io = fakeIO(() => '');
+    await expect(claudeProvider.login({ ...io, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(io.opened).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not submit a pasted code after cancellation', async () => {
+    const controller = new AbortController();
+    const io = fakeIO((state) => {
+      controller.abort();
+      return `thecode#${state}`;
+    });
+    await expect(claudeProvider.login({ ...io, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('exchanges the pasted code for tokens', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({
@@ -108,9 +125,11 @@ describe('claudeProvider.login', () => {
     );
     const io = fakeIO((state) => `thecode#${state}`);
 
-    const result = await claudeProvider.login(io);
+    const { signal } = new AbortController();
+    const result = await claudeProvider.login({ ...io, signal });
 
     const [url, init] = fetchMock.mock.calls[0]!;
+    expect(init.signal).toBe(signal);
     expect(url).toBe('https://platform.claude.com/v1/oauth/token');
     const body = JSON.parse(init.body);
     const authorizeParams = new URL(io.opened[0]!).searchParams;

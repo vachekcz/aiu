@@ -48,7 +48,8 @@ Usage accounts
   aiu accounts                     List stored accounts
   aiu remove <provider>/<label>    Forget a usage login and keep its CLI profile
   Labels default to the login e-mail. A grok.com cookie requires --name.
-  Run grok login for Grok CLI. To renew, use the command on the expired row.
+  Run grok login for Grok CLI. Press Enter on an expired Grok row to see
+  the full login command for that profile.
 
 Updates
   aiu update [${TOOL_IDS.join('|')}]...  Update named tools or all installed tools`;

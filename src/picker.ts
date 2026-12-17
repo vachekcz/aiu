@@ -28,14 +28,9 @@ export interface PickerAction {
 
 function controls(usage: AccountUsage | undefined, active: boolean, manualLogin: string | undefined, width: number): string[] {
   if (!usage) return [MOVE + QUIT];
-  const login = manualLogin ? '  Login required' : RENEW_AND_SWITCH;
+  const login = manualLogin ? '  Enter Show login command' : RENEW_AND_SWITCH;
   const left = MOVE + (needsLogin(usage) ? login : active ? '  ✓ Already active' : '  Enter Switch');
-  let renew = '  R Reauthorize';
-  if (manualLogin) {
-    const hint = `  Run ${manualLogin.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ')}`;
-    renew = needsLogin(usage) ? (hint.length + QUIT.length <= width ? hint : '  See row') : '';
-  }
-  const right = renew + QUIT;
+  const right = (manualLogin ? '' : '  R Reauthorize') + QUIT;
   return left.length + right.length <= width ? [left + right] : [left, right];
 }
 
@@ -47,7 +42,13 @@ export async function pickAccount(
   color: ColorMode,
   { input = process.stdin, output = process.stdout, tools, selectedId, notice, manualLogins }: PickerOptions = {},
 ): Promise<PickerAction | null> {
-  const { lines, recommended } = layoutOverview(usages, now, { activeIds, tools });
+  // Wrapping a shell command can lose spaces inside a quoted path. Print it after Enter instead.
+  const rows = usages.map((row) =>
+    row.status === 'error' && row.loginRequired && manualLogins?.has(accountId(row.account))
+      ? { ...row, hint: undefined }
+      : row,
+  );
+  const { lines, recommended } = layoutOverview(rows, now, { activeIds, tools });
   const choices = lines.flatMap(({ id }) => id ? [id] : []);
   if (choices.length === 0) return null;
   if (!input.isTTY || !output.isTTY) throw new Error('Interactive switching requires a terminal. Use aiu switch <provider>/<label>.');

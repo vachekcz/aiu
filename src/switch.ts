@@ -37,14 +37,19 @@ function remaining(usage: AccountUsage): string {
 type Reauthorize = (account: Account) => Promise<{ usage: AccountUsage; cancelled: boolean }>;
 
 async function selectAccount(
-  deps: SwitchDeps, state: UsageState, { id, action }: PickerAction, allowLogin: boolean, reauthorize: Reauthorize,
+  deps: SwitchDeps, state: UsageState, { id, action }: PickerAction, mode: 'picker' | 'direct' | 'auto', reauthorize: Reauthorize,
 ) {
+  const allowLogin = mode !== 'auto' && deps.interactive;
   const { activeIds, usages, manualLogins } = state;
   let target = usages.find((usage) => accountId(usage.account) === id);
   if (!target) throw new Error(`No such account: ${id}`);
   const { account } = target;
   if (action === 'reauthorize' || needsLogin(target)) {
     const manual = manualLogins.get(id);
+    if (manual && mode === 'picker') {
+      deps.out(`Run this command to sign in again to ${id}.\n  ${manual}`);
+      return 'manual';
+    }
     if (manual) throw new Error(`Sign in again with: ${manual}`);
     if (!allowLogin) throw new Error(`Login required. Run in a terminal: aiu switch ${id}`);
     const { usage: updated, cancelled } = await reauthorize(account);
@@ -80,7 +85,7 @@ export async function pickAndSwitch(deps: SwitchDeps, state: UsageState, reautho
     if (!choice) return 0;
     selectedId = choice.id;
     try {
-      const result = await selectAccount(deps, state, choice, true, reauthorize);
+      const result = await selectAccount(deps, state, choice, 'picker', reauthorize);
       if (result === 'renewed') {
         notice = `✓ Reauthorized ${choice.id}. Limits updated.`;
         continue;
@@ -137,7 +142,7 @@ export async function switchCommand(
   let switched = false;
   for (const id of targets) {
     try {
-      const result = await selectAccount(deps, state, { action: 'switch', id }, !auto && deps.interactive, reauthorize);
+      const result = await selectAccount(deps, state, { action: 'switch', id }, auto ? 'auto' : 'direct', reauthorize);
       if (result === 'switched') switched = true;
       if (result === 'unapplied') failed = true;
     } catch (error) {

@@ -133,11 +133,11 @@ describe('interactive account picker', () => {
     const frame = tty.screen();
     tty.input.write('Rr\r');
     expect(await picking).toEqual({ action: 'switch', id: 'grok/cli' });
-    expect(frame).toContain('Login required  Run grok login');
+    expect(frame).toContain('Enter Show login command');
     expect(frame).not.toMatch(/Reauthorize|Enter Switch/);
   });
 
-  it('keeps long manual login commands inside the account row on narrow screens', async () => {
+  it('keeps long commands out of wrapped picker rows on narrow screens', async () => {
     const tty = terminal();
     tty.output.columns = 46;
     tty.output.rows = 10;
@@ -151,7 +151,8 @@ describe('interactive account picker', () => {
     const frame = tty.screen();
     tty.input.write('rq');
     expect(await picking).toBeNull();
-    expect(frame).toContain('See row');
+    expect(frame).toContain('Enter Show login command');
+    expect(frame).not.toContain('aiu login');
     expect(frame.split('\n').every((line) => line.length < 46)).toBe(true);
     expect(frame.split('\n').length).toBeLessThanOrEqual(10);
   });

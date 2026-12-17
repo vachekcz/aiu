@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
+import { pickAccount } from '../src/picker.ts';
+import { terminal } from './helpers/terminal.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
 import { accountId, AuthExpiredError, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
 import { fakeToolDeps, latestVersions, type FakeToolState } from './helpers/tools.ts';
@@ -752,7 +754,8 @@ describe('aiu switch', () => {
     expect(pick.mock.calls[0]![4]!.manualLogins).toEqual(new Map([
       ['grok/web', 'aiu login grok --name web'], ['grok/cli@example.com', 'grok login'],
     ]));
-    expect(pick.mock.calls[1]![4]!.notice).toContain('grok login');
+    expect(stdout).toContain('\n  grok login\n');
+    expect(pick).toHaveBeenCalledOnce();
     expect(options.profiles!.login).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
   });
@@ -777,16 +780,42 @@ describe('aiu switch', () => {
     stdout = '';
     expect(await main(['-p'], options)).toBe(0);
     expect(stdout).toContain(command);
+    stdout = '';
     const id = 'grok/old@example.com';
     pick.mockResolvedValueOnce({ action: 'switch', id });
     expect(await main([], options)).toBe(0);
     expect(pick.mock.calls[0]![4]!.manualLogins?.get(id)).toBe(command);
-    expect(pick.mock.calls[1]![4]!.notice).toContain(command);
+    expect(stdout).toContain(`\n  ${command}\n`);
     expect(await main(['switch', id], options)).toBe(1);
     expect(stderr).toContain(command);
     expect(process.env.GROK_HOME).toBe('/current');
     expect(apply).not.toHaveBeenCalled();
     expect(options.profiles!.login).not.toHaveBeenCalled();
+  });
+
+  it('prints the intact Grok command after closing an 80-column picker', async () => {
+    accounts = [];
+    const home = '/example/demo/Shared Team Grok/profile/CLI';
+    const label = 'old@example.com';
+    options.grokHomes = async () => ['/current', home];
+    options.grokCli = async (path) => path === home ? {
+      account: { provider: 'grok', label, identity: label },
+      status: 'error', message: 'Login expired', loginRequired: true, hint: 'grok login',
+    } : null;
+    const tty = terminal();
+    tty.output.columns = 80;
+    pick.mockImplementationOnce((rows, active, now, color, context) => {
+      const selection = pickAccount(rows, active, now, color, { ...context, ...tty.streams });
+      tty.input.write('\x1b[B\r');
+      return selection;
+    });
+    expect(await main([], options)).toBe(0);
+    const screen = tty.screen();
+    expect(screen).toContain('Enter Show login command');
+    expect(screen).not.toContain('GROK_HOME=');
+    expect(stdout.split('\n')).toContain(`  GROK_HOME='${home}' grok login`);
+    expect(pick).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it('resumes on the same row if a separate CLI login is cancelled', async () => {

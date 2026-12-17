@@ -108,8 +108,10 @@ the subscription ID when available. After **R**, the cursor stays on the account
 if the refreshed limits change the order. Ctrl+C during authorization returns to the picker.
 If the new login was already saved, the picker keeps its updated limits and cancels the switch.
 
-When `aiu` cannot verify an account automatically, use the manual login command on the
-expired row. A full usage window or a network error does not trigger reauthorization.
+When `aiu` cannot verify an account automatically, select the expired row and press
+**Enter**. The picker closes and prints the full manual login command for that account.
+You can also find the command in `aiu -p`. A full usage window or a network error does
+not trigger reauthorization.
 
 ### Grok
 
@@ -118,7 +120,7 @@ from the billing endpoint the CLI uses, with the access token already in `~/.gro
 `$GROK_HOME/auth.json`). It does not refresh the token or write the file back. The row is labelled with the
 account e-mail. The Week bar in the first image is that whole pool. `Grok Build 16 % · Grok Bot 6 %` is
 the same 22 % split by product, the CLI and chat on grok.com. When the token has expired, the row says
-`Login expired`. Run the command shown on that row. For an inactive profile, keep the
+`Login expired`. Use the command shown after pressing Enter. For an inactive profile, keep the
 `GROK_HOME='…'` prefix so `grok login` targets the selected profile.
 
 Use `aiu login grok --name <label>` for a separate grok.com session. It stores the `cookie` header

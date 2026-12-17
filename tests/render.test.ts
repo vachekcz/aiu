@@ -132,6 +132,16 @@ describe('renderJson', () => {
 });
 
 
+/** Compare column text separately from the frame's right padding. */
+function panelRows(output: string, title: string) {
+  const lines = output.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(`╭─ ${title} `));
+  expect(start).toBeGreaterThanOrEqual(0);
+  const end = lines.findIndex((line, i) => i > start && line.startsWith('╰'));
+  expect(end).toBeGreaterThan(start);
+  return lines.slice(start + 1, end).map((line) => line.slice(2, -2).trimEnd());
+}
+
 describe('renderOverview', () => {
   const { at, session, week, fable, astra, ok } = usageBuilders(now);
   const claude = (label: string, limits: Limit[]) => ok('claude', label, limits);
@@ -154,7 +164,9 @@ describe('renderOverview', () => {
     expect(output).toContain('  ✓ ‖ main');
     expect(output).toContain('    ★ spare');
     expect(output).toContain('  ✓ ★ main');
-    expect(output).toContain('      Grok\n  ✓ ! main');
+    expect(panelRows(output, 'Accounts').join('\n')).toContain('      Grok\n  ✓ ! main');
+    expect(output).toMatch(/★ Claude +Switch to +spare/);
+    expect(output).toMatch(/★ ChatGPT +Keep using +main/);
     const colored = renderOverview(rows, now, { color: 'basic', activeIds });
     expect(colored).toContain('\x1b[32m✓\x1b[0m \x1b[33m★\x1b[0m');
   });
@@ -169,6 +181,18 @@ describe('renderOverview', () => {
     expect(output).not.toContain('✓ ! main');
   });
 
+  it('uses the reported allowance period for both the recommendation and the account', () => {
+    const monthly = ok('grok', 'cli', [week(100, 48, 'Month')]);
+    const output = plain([monthly]);
+    expect(output).toMatch(/✗ Grok +Month full +cli/);
+    expect(output).toMatch(/Grok +Month +Resets in/);
+    expect(output).toContain('month used up · back in 2d 0h');
+    expect(output).not.toMatch(/week/i);
+    const mixed = plain([monthly, ok('grok', 'web', [week(21, 12, 'Week')])]);
+    expect(mixed).toMatch(/web +Week +[█░]+ +21 %/);
+    expect(mixed).toMatch(/cli +Month +[█░]+ +100 %/);
+  });
+
   it('names the account to use now, then lists accounts by weekly reset with shared columns', () => {
     const output = plain([
       claude('dotidot', [session(3, 4.5), week(9, 163), fable(0, 163)]),
@@ -176,12 +200,12 @@ describe('renderOverview', () => {
       claude('pvachek', [session(20, 4.5), week(78, 22.25), fable(100, 22.25)]),
       chatgpt('ja', [week(100, 24.5, 'Week'), astra('blocked', 24.5)]),
     ]);
-    expect(output.split('\n')).toEqual([
-      'Use now  which account to work on right now',
-      '  ★ Claude   use pvachek — 22 % lapses in 22h 15m · 5h 80 % free',
-      '  ✗ ChatGPT  nothing usable — back in 1d 0h on ja',
-      '',
-      'Accounts  ✓ active  ★ recommended  ·  earliest weekly reset first',
+    expect(output.split('\n').filter(Boolean).every((line) => line.length === output.indexOf('\n'))).toBe(true);
+    expect(panelRows(output, 'Use now')).toEqual([
+      '★ Claude   Switch to  pvachek  22 % lapses in 22h 15m · 5h 80 % free',
+      '✗ ChatGPT  Week full  ja — back in 1d 0h',
+    ]);
+    expect(panelRows(output, 'Accounts')).toEqual([
       '    Claude   5h           Week              Fable        Resets in  Burn',
       '  ★ pvachek  █░░░░  20 %  ████████░░  78 %  ✗ used       22h 15m     22 %',
       '    info     ░░░░░   0 %  ████████░░  79 %  ✗ used       4d 0h       21 %',
@@ -197,18 +221,18 @@ describe('renderOverview', () => {
       claude('soon', [session(100, 2.5), week(78, 22), fable(100, 22)]),
       claude('later', [session(0, null), week(79, 96), fable(100, 96)]),
     ]);
-    const lines = output.split('\n');
-    expect(lines[1]).toBe('  ★ Claude  use later — 21 % lapses in 4d 0h · 5h 100 % free · back to soon in 2h 30m');
-    expect(lines[5]).toMatch(/^ {2}‖ soon +█████ 100 %/);
-    expect(lines[5]).toContain('5h back in 2h 30m');
-    expect(lines[6]).toMatch(/^ {2}★ later/);
+    expect(panelRows(output, 'Use now')[0]).toMatch(/★ Claude +Switch to +later +21 % lapses in 4d 0h · 5h 100 % free · back to soon in 2h 30m/);
+    const lines = panelRows(output, 'Accounts');
+    expect(lines[1]).toMatch(/^ {2}‖ soon +█████ 100 %/);
+    expect(lines[1]).toContain('5h back in 2h 30m');
+    expect(lines[2]).toMatch(/^ {2}★ later/);
   });
 
   it('marks an account with under 10 % of its 5h window left as waiting', () => {
     const output = plain([claude('low', [session(93, 1), week(50, 20)]), claude('roomy', [session(10, 1), week(50, 40)])]);
     expect(output).toContain('‖ low');
     expect(output).toContain('5h 7 % left');
-    expect(output).toContain('use roomy');
+    expect(output).toMatch(/Switch to +roomy/);
     expect(output).toContain('back to low in 1h 0m');
   });
 
@@ -218,10 +242,10 @@ describe('renderOverview', () => {
       claude('a', [session(10, 2), week(60, 50)]),
       claude('b', [session(10, 2), week(20, 100)]),
     ];
-    const lines = plain(usages).split('\n');
-    expect(lines.slice(5, 8).map((line) => line.slice(4, 7))).toEqual(['a  ', 'b  ', 'out']);
-    expect(lines[7]).toMatch(/^ {2}✗ out/);
-    expect(lines[7]).toContain('week used up · back in 1d 6h');
+    const lines = panelRows(plain(usages), 'Accounts');
+    expect(lines.slice(1, 4).map((line) => line.slice(4, 7))).toEqual(['a  ', 'b  ', 'out']);
+    expect(lines[3]).toMatch(/^ {2}✗ out/);
+    expect(lines[3]).toContain('week used up · back in 1d 6h');
     const colored = renderOverview(usages, now, { color: 'basic' });
     expect(colored).toContain(`${RED}██████████ 100 %`);
     expect(colored).toContain(`${DIM}░░░░░   0 %`);
@@ -263,18 +287,19 @@ describe('renderOverview', () => {
 
   it('orders by the weekly reset even when the weekly limit has no percent', () => {
     const noPercent: Limit = { ...week(0, 5), percent: null, detail: 'n/a' };
-    const lines = plain([claude('known', [week(10, 50)]), claude('no-percent', [noPercent])]).split('\n');
-    expect(lines[1]).toContain('use no-percent');
-    expect(lines[5]).toMatch(/^ {2}★ no-percent/);
-    expect(lines[6]).toMatch(/known/);
+    const output = plain([claude('known', [week(10, 50)]), claude('no-percent', [noPercent])]);
+    expect(panelRows(output, 'Use now')[0]).toMatch(/Switch to +no-percent/);
+    const lines = panelRows(output, 'Accounts');
+    expect(lines[1]).toMatch(/^ {2}★ no-percent/);
+    expect(lines[2]).toMatch(/known/);
   });
 
   it('puts an unknown weekly reset last and says so', () => {
     const output = plain([claude('unknown', [week(30, null)]), claude('known', [week(30, 100)]), claude('also-unknown', [week(30, null)])]);
-    const lines = output.split('\n');
-    expect(lines[5]).toMatch(/known/);
-    expect(lines[6]).toMatch(/unknown .*unknown .*reset unknown/);
-    expect(lines[7]).toMatch(/also-unknown/);
+    const lines = panelRows(output, 'Accounts');
+    expect(lines[1]).toMatch(/known/);
+    expect(lines[2]).toMatch(/unknown .*unknown .*reset unknown/);
+    expect(lines[3]).toMatch(/also-unknown/);
   });
 
   it('lists accounts without limits and failed accounts last, and a provider whose accounts all failed', () => {
@@ -285,11 +310,11 @@ describe('renderOverview', () => {
       ...usages.slice(1),
     ]);
     const lines = output.split('\n');
-    expect(lines).toContain('  ✗ Grok    no data: every account failed');
+    expect(panelRows(output, 'Use now')).toContain('✗ Grok    no data: every account failed');
     expect(lines.findIndex((line) => line.includes('empty'))).toBeGreaterThan(lines.findIndex((line) => line.includes('★ ok')));
     expect(output).toContain('! broken  login expired — run: aiu login claude --name broken');
     expect(output).toMatch(/ {2}empty {3}no limits reported/);
-    expect(output).toContain('    Grok\n  ! main    cookie expired — run: aiu login grok --name main');
+    expect(panelRows(output, 'Accounts').join('\n')).toContain('    Grok\n  ! main    cookie expired — run: aiu login grok --name main');
   });
 
   it('shows the detail of a limit without percent', () => {
@@ -322,11 +347,37 @@ describe('renderOverview', () => {
 
   it('prints the palette shades in 24-bit colour', () => {
     const output = renderOverview([claude('x', [week(100, 10)]), claude('y', [week(10, 20)])], now, { color: 'truecolor' });
-    expect(TRUECOLOR_PALETTE.yellow).toBe('#f2a03d');
+    expect(TRUECOLOR_PALETTE).toEqual({
+      red: '#f26161', green: '#5fcf8a', yellow: '#f2a03d', star: '#f5cf54', cyan: '#63c3d4', dim: '#6c7671',
+    });
+    expect(output).toContain('\x1b[38;2;108;118;113m╭─');
+    expect(output).not.toContain('\x1b[48;');
     expect(output).toContain('\x1b[38;2;242;97;97m██████████ 100 %');
     expect(output).toContain('\x1b[38;2;95;207;138m█░░░░░░░░░  10 %');
     expect(output).toContain('\x1b[38;2;245;207;84m★');
     expect(output).not.toMatch(/\x1b\[3[1-7]m/);
+  });
+
+  it('wraps long labels and model details without losing their values or breaking the frame', () => {
+    const label = 'long-account-name@example.com';
+    const rows = [claude(label, [session(48, 1), week(23, 12), fable(50, 12)])];
+    const output = renderOverview(rows, now, { width: 48, color: 'none' });
+    expect(output.split('\n').filter(Boolean).every((line) => line.length === 48)).toBe(true);
+    expect(output).toContain(label);
+    expect(output).toMatch(/Week +[█░]+ +23 %/);
+    expect(output).toMatch(/Fable +50 %/);
+    expect(output).toContain('Resets in 12h 0m');
+    expect(output).toMatch(/Burn +77 %/);
+    expect(output).not.toContain('\x1b');
+  });
+
+  it('leaves a login command wider than the frame on one copyable line', () => {
+    const hint = "GROK_HOME='/work/Team Grok/profile with spaces' grok login";
+    const rows = [usageBuilders(now).failed('grok', 'work', 'Login expired', hint)];
+    const output = renderOverview(rows, now, { color: 'none', width: 48 });
+    expect(output).toContain('Login expired');
+    expect(output).toContain('see command 1 below');
+    expect(output.split('\n').at(-1)).toBe(hint);
   });
 });
 
@@ -339,16 +390,17 @@ describe('renderTools', () => {
   const current = tools.map((tool) => ({ ...tool, latest: tool.installed, updateAvailable: false }));
 
   it('lists each tool with its installed version and what is newer', () => {
-    expect(renderTools(tools, { color: 'none' }).split('\n')).toEqual([
-      'Tools  installed CLI versions · update with: aiu update',
-      '    claude   2.1.330  → 2.1.341',
-      '    codex    0.171.0',
-      '    grok     1.0.89   ✓ latest',
+    const output = renderTools(tools, { color: 'none' });
+    expect(output).toMatch(/^╭─ Tools .*1 update · aiu update ─╮/);
+    expect(panelRows(output, 'Tools')).toEqual([
+      'claude   2.1.330  → 2.1.341',
+      'codex    0.171.0',
+      'grok     1.0.89   ✓ latest',
     ]);
   });
 
   it('drops the update hint when nothing is outdated', () => {
-    expect(renderTools(current, { color: 'none' }).split('\n')[0]).toBe('Tools  installed CLI versions');
+    expect(renderTools(current, { color: 'none' })).toMatch(/^╭─ Tools ─+╮/);
   });
 
   it('is empty without tools', () => {
@@ -365,7 +417,8 @@ describe('renderTools', () => {
 
   it('follows the accounts in the overview, after a blank line', () => {
     const output = renderOverview(usages, now, { color: 'none', tools });
-    expect(output.split('\n').slice(-5)).toEqual(['', ...renderTools(tools, { color: 'none' }).split('\n')]);
+    expect(output).toMatch(/╰─+╯\n\n╭─ Tools /);
+    expect(panelRows(output, 'Tools')).toEqual(panelRows(renderTools(tools, { color: 'none' }), 'Tools'));
     expect(renderOverview(usages, now, { color: 'none', tools: [] })).toBe(renderOverview(usages, now, { color: 'none' }));
   });
 

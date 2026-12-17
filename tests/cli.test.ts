@@ -67,6 +67,7 @@ function deps(): Partial<CliDeps> {
     err: (text) => (stderr += `${text}\n`),
     now: () => NOW,
     color: 'none',
+    columns: undefined,
     interactive: false,
     lock: async (name, fn) => {
       locks.push(name);
@@ -122,7 +123,7 @@ describe('aiu', () => {
     };
     expect(await main([], { ...deps(), providers: { claude: weeklyProvider } })).toBe(0);
     expect(stdout.indexOf('Accounts')).toBeGreaterThan(stdout.indexOf('Use now'));
-    expect(stdout).toContain('use personal — 60 % lapses in 10h 0m');
+    expect(stdout).toMatch(/★ Claude +Switch to +personal.*60 % lapses in 10h 0m/);
   });
 
   it('prints valid JSON with --json when no accounts are configured', async () => {
@@ -169,7 +170,7 @@ describe('aiu: Grok CLI usage', () => {
   it('shows the signed-in grok CLI when no account was added with aiu login', async () => {
     expect(await main([], { ...deps(), grokCli: grokUsage })).toBe(0);
     expect(stdout).not.toContain('No accounts yet');
-    expect(stdout).toContain('ja@pvachek.cz');
+    expect(stdout).toMatch(/★ Grok +Keep using +ja@pvachek\.cz/);
     expect(stdout).toContain(' 20 %');
     expect(stdout).toContain('Grok Build 14 % · Grok Bot 6 %');
   });
@@ -213,11 +214,12 @@ describe('aiu: Tools section', () => {
 
   it('ends the default output with the installed tools', async () => {
     expect(await main([], deps())).toBe(0);
-    expect(stdout.trimEnd().split('\n').slice(-4)).toEqual([
+    expect(stdout.trimEnd().split('\n').slice(-5)).toEqual([
       '',
-      'Tools  installed CLI versions · update with: aiu update',
-      '    claude   2.1.330  → 2.1.341',
-      '    grok     1.0.89   ✓ latest',
+      expect.stringMatching(/^╭─ Tools .*aiu update.*╮$/),
+      expect.stringMatching(/^│ +claude +2\.1\.330 +→ 2\.1\.341 +│$/),
+      expect.stringMatching(/^│ +grok +1\.0\.89 +✓ latest +│$/),
+      expect.stringMatching(/^╰─+╯$/),
     ]);
   });
 
@@ -237,9 +239,11 @@ describe('aiu: Tools section', () => {
 
   it('shows the tools even when no account is configured', async () => {
     accounts = [];
-    expect(await main([], deps())).toBe(0);
+    expect(await main([], { ...deps(), columns: 48 })).toBe(0);
     expect(stdout).toContain('No accounts yet.');
-    expect(stdout).toContain('    claude   2.1.330  → 2.1.341');
+    expect(stdout).toContain('╭─ Tools');
+    expect(stdout).toMatch(/│ +claude +2\.1\.330 +→ 2\.1\.341/);
+    expect(stdout.slice(stdout.indexOf('╭─ Tools')).split('\n').every((line) => line.length <= 48)).toBe(true);
     stdout = '';
     expect(await main(['--json'], deps())).toBe(0);
     expect(JSON.parse(stdout).tools).toHaveLength(2);
@@ -266,7 +270,7 @@ describe('aiu: Tools section', () => {
       },
     };
     expect(await main([], { ...deps(), tools: uncached })).toBe(0);
-    expect(stdout).toContain('    claude   2.1.330  → 2.1.341');
+    expect(stdout).toMatch(/│ +claude +2\.1\.330 +→ 2\.1\.341/);
   });
 });
 
@@ -592,8 +596,9 @@ describe('aiu switch', () => {
   });
 
   it.each(['--print', '-p'])('prints a static overview with %s even in a terminal', async (flag) => {
-    expect(await main([flag], options)).toBe(0);
-    expect(stdout).toMatch(/Use now.*Accounts.*Claude.*ChatGPT/s);
+    expect(await main([flag], { ...options, columns: 52 })).toBe(0);
+    expect(stdout).toMatch(/╭─ Use now.*╭─ Accounts.*Claude.*ChatGPT/s);
+    expect(stdout.split('\n').every((line) => line.length <= 52)).toBe(true);
     expect(stdout).not.toContain('❯');
     expect(pick).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();

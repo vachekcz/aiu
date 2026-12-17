@@ -126,9 +126,9 @@ function paintLine(line: Cell, mode: ColorMode, highlight = false): string {
   const text = line.map((part) => (codes && part.style && part.text ? `${codes[part.style]}${part.text}${reset}` : part.text)).join('');
   if (highlight && codes) {
     const background = mode === 'truecolor' ? '\x1b[48;2;29;59;67m' : '\x1b[44m';
-    return `${background}${text.trimEnd()}\x1b[K${RESET}`;
+    return `${background}${text}${RESET}`;
   }
-  return text.trimEnd();
+  return text;
 }
 
 // ---------- account rows ----------
@@ -142,13 +142,13 @@ interface DataRow {
   id?: string;
   glyph: Cell;
   account: Cell;
-  session: Cell;
-  week: Cell;
+  session: (compact: boolean) => Cell;
+  week: (compact: boolean) => Cell;
   /** One cell per model column of the provider (see `extraKey`). */
   extras: Cell[];
   resetsIn: Cell;
   burn: Cell;
-  note: Cell;
+  notes: Cell[];
 }
 
 /** A row whose text runs across the limit columns: an error or an account without limits. */
@@ -158,6 +158,7 @@ interface SpanRow {
   glyph: Cell;
   account: Cell;
   message: Cell;
+  hint?: string;
 }
 
 type Row = DataRow | SpanRow;
@@ -203,7 +204,8 @@ function limitCell(limit: Limit | undefined, cells: number, dimmed: boolean): Ce
   if (!limit) return [segment('—', 'dim')];
   const style = limitStyle(limit, dimmed);
   if (limit.percent === null) return [segment(limit.detail ?? 'n/a', isUsedUp(limit) ? 'red' : dimmed ? 'dim' : undefined)];
-  return [segment(`${bar(limit.percent, cells)} ${percentText(limit.percent)}`, style)];
+  const meter = cells ? bar(limit.percent, cells) + ' ' : '';
+  return [segment(meter + percentText(limit.percent), style)];
 }
 
 /**
@@ -261,12 +263,16 @@ function stateOf(usage: OkUsage): AccountState {
   };
 }
 
-function notesFor(state: AccountState, premium: string[], now: Date): Cell {
+// The long allowance can also be a monthly pool or a provider-specific rolling window.
+const periodLabel = (limit: Limit) => limit.label.replace(/ \(all\)$/, '') || 'Week';
+
+function notesFor(state: AccountState, premium: string[], now: Date): Cell[] {
   const { session, weekly, usage } = state;
   const notes: Cell[] = [];
-  if (state.weeklyUsedUp) {
+  if (weekly && state.weeklyUsedUp) {
     const back = freesUpAt(usage);
-    return joinNotes([[segment(back ? `week used up · back ${inTime(back, now)}` : 'week used up', 'red')]]);
+    const used = `${periodLabel(weekly).toLowerCase()} used up`;
+    return [[segment(back ? `${used} · back ${inTime(back, now)}` : used, 'red')]];
   }
   if (session && isUsedUp(session)) {
     notes.push([segment(session.resetsAt ? `${session.label} back ${inTime(session.resetsAt, now)}` : `${session.label} used up`, 'yellow')]);
@@ -283,7 +289,7 @@ function notesFor(state: AccountState, premium: string[], now: Date): Cell {
   }
   if (weekly?.detail) notes.push([segment(weekly.detail, 'dim')]);
   for (const model of premium) notes.push([segment(`${model} first`, 'cyan')]);
-  return joinNotes(notes);
+  return notes;
 }
 
 function stateMarker(state: AccountState, recommended: boolean): Segment {
@@ -293,7 +299,7 @@ function stateMarker(state: AccountState, recommended: boolean): Segment {
   return segment(' ');
 }
 
-function dataRow(state: AccountState, extras: string[], active: Cell, recommended: boolean, premium: string[], now: Date): DataRow {
+function dataRow(state: AccountState, extras: string[], active: Cell, recommended: boolean, premium: string[], now: Date, mixedPeriods: boolean): DataRow {
   const { usage, session, weekly, weeklyUsedUp, pausedUntil } = state;
   const burn = (): Cell => {
     if (weeklyUsedUp || !weekly || weekly.percent === null) return [segment('—', 'dim')];
@@ -305,12 +311,15 @@ function dataRow(state: AccountState, extras: string[], active: Cell, recommende
     id: accountId(usage.account),
     glyph: [...active, stateMarker(state, recommended)],
     account: [segment(usage.account.label, recommended ? 'bold' : weeklyUsedUp ? 'dim' : undefined)],
-    session: limitCell(session, SESSION_BAR_CELLS, weeklyUsedUp),
-    week: limitCell(weekly, WEEK_BAR_CELLS, weeklyUsedUp),
+    session: (compact) => limitCell(session, compact ? 0 : SESSION_BAR_CELLS, weeklyUsedUp),
+    week: (compact) => [
+      ...(mixedPeriods && weekly ? [segment(periodLabel(weekly) + ' ')] : []),
+      ...limitCell(weekly, compact ? 5 : WEEK_BAR_CELLS, weeklyUsedUp),
+    ],
     extras: extras.map((key) => extraCell(usage.limits.filter((limit) => extraKey(limit) === key), weeklyUsedUp, weekly?.resetsAt ?? null, now)),
     resetsIn: [segment(resetsIn, weeklyUsedUp || !weekly ? 'dim' : undefined)],
     burn: burn(),
-    note: notesFor(state, premium, now),
+    notes: notesFor(state, premium, now),
   };
 }
 
@@ -330,8 +339,7 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
     const glyph = [...activeColumn(usage), usage.status === 'error' ? segment('!', 'red') : segment(' ')];
     const account = [segment(usage.account.label, 'dim')];
     if (usage.status === 'error') {
-      const hint = usage.hint ? [segment(` — run: ${usage.hint}`, 'dim')] : [];
-      return [{ type: 'span', id, glyph, account, message: [segment(usage.message, 'red'), ...hint] }];
+      return [{ type: 'span', id, glyph, account, message: [segment(usage.message, 'red')], hint: usage.hint }];
     }
     return [{ type: 'span', id, glyph, account, message: [segment('no limits reported', 'dim')] }];
   });
@@ -351,9 +359,10 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
   }
 
   const recommendedId = advice?.accountId ?? null;
+  const periods = [...new Set(ok.flatMap(({ weekly }) => weekly ? [periodLabel(weekly)] : []))];
   const rows: Row[] = [...burnable, ...usedUp].map((state) => {
     const recommended = accountId(state.usage.account) === recommendedId;
-    return dataRow(state, extras, activeColumn(state.usage), recommended, premiumFor.get(state) ?? [], now);
+    return dataRow(state, extras, activeColumn(state.usage), recommended, premiumFor.get(state) ?? [], now, periods.length > 1);
   });
   const sessionLabel = ok.find((state) => state.session)?.session?.label ?? '5h';
   const bold = (text: string) => [segment(text, 'bold')];
@@ -364,18 +373,18 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
           type: 'data',
           glyph: [],
           account: bold(name),
-          session: bold(sessionLabel),
-          week: bold('Week'),
+          session: () => bold(sessionLabel),
+          week: () => bold(periods.length > 1 ? 'Limit' : periods[0] ?? 'Week'),
           extras: extras.map(bold),
           resetsIn: bold('Resets in'),
           burn: bold('Burn'),
-          note: [],
+          notes: [],
         };
   return { name, header, rows: [...rows, ...spans], burnable, hasSession: ok.some((state) => state.session) };
 }
 
 /** All sections share one set of column widths, so 5h, Week, Resets in and Burn line up across providers. */
-function sectionLines(sections: Section[]): OverviewLine[][] {
+function sectionLines(sections: Section[], width: number, compact = false): OverviewLine[] {
   const dataRows = sections.flatMap((section) => [...(section.header ? [section.header] : []), ...section.rows.filter((row): row is DataRow => row.type === 'data')]);
   const allRows = sections.flatMap((section) => section.rows);
   const hasSession = sections.some((section) => section.hasSession);
@@ -384,44 +393,66 @@ function sectionLines(sections: Section[]): OverviewLine[][] {
   const widths = {
     glyph: Math.max(1, ...allRows.map((row) => cellWidth(row.glyph))),
     account: Math.max(widthOf((row) => row.account), ...allRows.map((row) => cellWidth(row.account)), ...sections.map((section) => section.name.length)),
-    session: widthOf((row) => row.session),
-    week: widthOf((row) => row.week),
+    session: widthOf((row) => row.session(compact)),
+    week: widthOf((row) => row.week(compact)),
     extras: Array.from({ length: extraSlots }, (_, index) => widthOf((row) => row.extras[index] ?? [])),
     resetsIn: widthOf((row) => row.resetsIn),
     burn: widthOf((row) => row.burn),
   };
-  const lead = (row: Row): Cell => [...padCell(row.glyph, widths.glyph), segment(' '), ...padCell(row.account, widths.account), segment('  ')];
-  const line = (row: Row): Cell => {
-    if (row.type === 'span') return [...lead(row), ...row.message];
-    const columns: Cell[] = [
-      ...(hasSession ? [padCell(row.session, widths.session)] : []),
-      padCell(row.week, widths.week),
-      ...widths.extras.map((width, index) => padCell(row.extras[index] ?? [], width)),
-      padCell(row.resetsIn, widths.resetsIn),
-      padCell(row.burn, widths.burn),
-      row.note,
-    ];
-    return [...lead(row), ...columns.flatMap((cell, index) => (index === 0 ? cell : [segment('  '), ...cell]))];
+  const gap = segment(compact ? ' ' : '  ');
+  const lead = (row: Row, aligned: boolean) => [
+    segment('  '), ...padCell(row.glyph, widths.glyph), segment(' '),
+    ...padCell(row.account, aligned ? widths.account : 0), gap,
+  ];
+  const columns = (row: DataRow): Cell[] => [
+    ...(hasSession ? [row.session(compact)] : []), row.week(compact),
+    ...widths.extras.map((_, i) => row.extras[i] ?? []), row.resetsIn, row.burn,
+  ];
+  const sizes = [...(hasSession ? [widths.session] : []), widths.week, ...widths.extras, widths.resetsIn, widths.burn];
+  const tableWidth = 3 + widths.glyph + widths.account + sizes.reduce((n, size) => n + size + gap.text.length, 0);
+  const aligned = tableWidth <= width;
+  if (!aligned && !compact) return sectionLines(sections, width, true);
+  const tableRow = (row: DataRow): Cell => {
+    const cells = columns(row);
+    return [...lead(row, true), ...sizes.flatMap((size, i) => [...padCell(cells[i]!, size), gap]), ...joinNotes(row.notes)];
   };
-  return sections.map((section) => [
-    { cells: section.header ? line(section.header) : [segment(' '.repeat(widths.glyph + 1)), segment(section.name, 'bold')] },
-    ...section.rows.map((row) => ({ cells: line(row), id: row.id })),
+
+  return sections.flatMap(({ name, rows, header }, index): OverviewLine[] => [
+    ...(index ? [{ cells: [] }] : []),
+    { cells: aligned && header ? tableRow(header) : [segment(' '.repeat(widths.glyph + 3)), segment(name, 'bold')] },
+    ...rows.map((row): OverviewLine => {
+      if (row.type === 'span') return { id: row.id, cells: [...lead(row, aligned), ...row.message], hint: row.hint };
+      if (aligned) return { id: row.id, cells: tableRow(row) };
+      // If the header itself would wrap, keep each value next to its label instead.
+      const labels = columns(header!);
+      const fields = columns(row).flatMap((value, i) =>
+        value.length ? [[...labels[i]!, segment(' '), ...value]] : [],
+      );
+      return { id: row.id, cells: lead(row, false), fields: [...fields, ...row.notes] };
+    }),
   ]);
 }
 
 // ---------- "Use now" ----------
 
-function useNowLine(name: string, advice: ProviderAdvice | undefined, usages: AccountUsage[], burnable: AccountState[], now: Date): Cell {
+function useNowLine(
+  name: string, advice: ProviderAdvice | undefined, usages: AccountUsage[], burnable: AccountState[], now: Date, activeIds?: ReadonlySet<string>,
+): Cell {
   const labelOf = (id: string | undefined) => usages.find((usage) => accountId(usage.account) === id)?.account.label ?? id ?? '';
   const lead = (glyph: Segment) => [glyph, segment(' '), segment(name, 'bold')];
   if (!advice) return [...lead(segment('✗', 'red')), segment('  '), segment('no data: every account failed', 'red')];
   if (advice.noData) return [...lead(segment('✗', 'red')), segment('  '), segment('no 5h or weekly limit data to recommend from', 'dim')];
   if (advice.accountId === null) {
-    const where = advice.availableAccountId ? [segment(' on '), segment(labelOf(advice.availableAccountId), 'bold')] : [];
-    return [...lead(segment('✗', 'red')), segment('  '), segment('nothing usable', 'red'), segment(` — back ${inTime(advice.availableAt ?? null, now)}`), ...where];
+    const next = usages.find((usage) => accountId(usage.account) === advice.availableAccountId);
+    const week = next?.status === 'ok' && findKind(next, 'weekly');
+    const status = week && isUsedUp(week) ? `${periodLabel(week)} full` : 'Unavailable';
+    const where = next ? [segment(' '), segment(next.account.label, 'dim')] : [];
+    return [...lead(segment('✗', 'red')), segment('  '), segment(status.padEnd(10), 'red'), ...where,
+      segment(` — back ${inTime(advice.availableAt ?? null, now)}`)];
   }
   const recommended = burnable.find((state) => accountId(state.usage.account) === advice.accountId);
-  const parts: Cell = [...lead(recommendedMark), segment('  use '), segment(labelOf(advice.accountId), 'bold')];
+  const action = activeIds?.has(advice.accountId) ? 'Keep using' : 'Switch to';
+  const parts: Cell = [...lead(recommendedMark), segment(`  ${action.padEnd(10)} `), segment(labelOf(advice.accountId), 'bold')];
   const details: Cell[] = [];
   if (advice.weeklyLeft !== undefined) {
     const left = Math.floor(advice.weeklyLeft);
@@ -438,41 +469,33 @@ function useNowLine(name: string, advice: ProviderAdvice | undefined, usages: Ac
     const when = until ? inTime(until, now) : 'when it frees up';
     details.push([segment(`back to ${waiting.usage.account.label} ${when}`, 'yellow')]);
   }
-  return details.length === 0 ? parts : [...parts, segment(' — '), ...details.flatMap((detail, index) => (index === 0 ? detail : [segment(' · '), ...detail]))];
+  return details.length === 0 ? parts : [...parts, segment('  '), ...joinNotes(details)];
 }
 
 // ---------- tools ----------
 
 const TOOL_NAME_GAP = 3;
 const TOOL_VERSION_GAP = 2;
-const heading = (title: string, subtitle: Cell): Cell => [segment(title, 'bold'), segment('  '), ...subtitle];
 
-function toolLines(tools: ToolStatus[]): Cell[] {
-  if (tools.length === 0) return [];
+function toolPanel(tools: ToolStatus[]): Panel {
   const nameWidth = Math.max(...tools.map((tool) => tool.id.length)) + TOOL_NAME_GAP;
   const versionWidth = Math.max(...tools.map((tool) => tool.installed.length)) + TOOL_VERSION_GAP;
-  const outdated = tools.some((tool) => tool.updateAvailable);
+  const updates = tools.filter((tool) => tool.updateAvailable).length;
   const state = (tool: ToolStatus): Cell => {
     if (tool.updateAvailable) return [segment(`→ ${tool.latest}`, 'yellow')];
     return tool.latest === null ? [] : [segment('✓ latest', 'green')];
   };
-  return [
-    heading('Tools', [
-      segment(outdated ? 'installed CLI versions · update with: ' : 'installed CLI versions', 'dim'),
-      ...(outdated ? [segment('aiu update', 'cyan')] : []),
-    ]),
-    ...tools.map((tool) => [segment(`    ${tool.id.padEnd(nameWidth)}${tool.installed.padEnd(versionWidth)}`), ...state(tool)]),
-  ];
+  return {
+    title: 'Tools',
+    hint: updates ? [segment(`${updates} update${updates === 1 ? '' : 's'} · `, 'dim'), segment('aiu update', 'cyan')] : [],
+    rows: tools.map((tool) => ({
+      cells: [segment(tool.id.padEnd(nameWidth)), segment(tool.installed.padEnd(versionWidth)), ...state(tool)],
+    })),
+  };
 }
 
-/**
- * The `Tools` section: the installed version of each CLI tool and, when there is a newer one, that version.
- * Empty when no tool is installed.
- */
-export function renderTools(tools: ToolStatus[], options: { color: ColorMode }): string {
-  return toolLines(tools)
-    .map((line) => paintLine(line, options.color))
-    .join('\n');
+export function renderTools(tools: ToolStatus[], options: PrintOptions): string {
+  return tools.length ? printPanels([toolPanel(tools)], options) : '';
 }
 
 const UPDATE_NAME_WIDTH = 9;
@@ -490,56 +513,52 @@ export function renderUpdateOutcome(outcome: UpdateOutcome, options: { color: Co
   return paintLine([segment(`  ${outcome.id.padEnd(UPDATE_NAME_WIDTH)}${versions.padEnd(UPDATE_VERSION_WIDTH)}`), result[outcome.status]], options.color);
 }
 
+interface PrintOptions {
+  color: ColorMode;
+  width?: number;
+}
+
 interface OverviewOptions {
   tools?: ToolStatus[];
   activeIds?: ReadonlySet<string>;
+  width?: number;
 }
 
 interface OverviewLine {
   cells: Cell;
+  fields?: Cell[];
   id?: string;
+  hint?: string;
 }
 
-/** Keep account ids attached to the sorted rows so the picker follows the exact printed order. */
-export function layoutOverview(usages: AccountUsage[], now: Date, options: OverviewOptions) {
-  const advice = recommend(usages, now);
-  const providers = [...new Set(usages.map((usage) => usage.account.provider))];
-  const byProvider = (provider: ProviderId) => usages.filter((usage) => usage.account.provider === provider);
-  const adviceFor = (provider: ProviderId) => advice.providers.find((entry) => entry.provider === provider);
-  const sections = providers.map((provider) => providerSection(provider, byProvider(provider), adviceFor(provider), now, options.activeIds));
-  const nameWidth = Math.max(...sections.map((section) => section.name.length));
-  const indent = (line: Cell): Cell => (line.length === 0 ? line : [segment('  '), ...line]);
-  const intro: Cell[] = [
-    heading('Use now', [segment('which account to work on right now', 'dim')]),
-    ...providers.map((provider, index) =>
-      indent(useNowLine(sections[index]!.name.padEnd(nameWidth), adviceFor(provider), byProvider(provider), sections[index]!.burnable, now)),
-    ),
-    [],
-    heading('Accounts', [activeMark, segment(' active  ', 'dim'), recommendedMark, segment(' recommended  ·  earliest weekly reset first', 'dim')]),
-  ];
-  const lines: OverviewLine[] = intro.map((cells) => ({ cells }));
-  sectionLines(sections).forEach((section, index) => {
-    if (index > 0) lines.push({ cells: [] });
-    for (const { cells, id } of section) lines.push({ cells: indent(cells), id });
-  });
-  const tools = toolLines(options.tools ?? []);
-  if (tools.length) lines.push({ cells: [] }, ...tools.map((cells) => ({ cells })));
-  const recommended = new Set(advice.providers.map((entry) => entry.accountId));
-  return { lines, recommended };
+interface Panel {
+  title: string;
+  hint: Cell;
+  rows: OverviewLine[];
 }
 
-export function renderOverview(usages: AccountUsage[], now: Date, options: OverviewOptions & { color: ColorMode }): string {
-  return layoutOverview(usages, now, options).lines.map(({ cells }) => paintLine(cells, options.color)).join('\n');
+interface ScreenLine {
+  text: string;
+  id?: string;
+  gap?: boolean;
 }
 
-/** Wrap before adding ANSI styles so the picker can scroll by terminal rows without splitting escape codes. */
-export function renderPickerLine(line: OverviewLine, color: ColorMode, width: number, focused: boolean): string[] {
-  // The cursor occupies the overview's existing two-space indent.
-  const cells = focused ? [segment('❯ ', 'cyan'), ...line.cells.slice(1)] : line.cells;
+/** Wrap styled content before painting so every continuation stays inside the same frame. */
+function wrap(cells: Cell, width: number, fields?: Cell[]): Cell[] {
   const rows: Cell[] = [[]];
   let room = width;
-  for (const part of cells) {
+  const nextLine = (length: number) => {
+    const indent = Math.min(4, Math.max(0, width - length));
+    rows.push([segment(' '.repeat(indent))]);
+    room = width - indent;
+  };
+  const append = (part: Segment) => {
     let text = part.text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
+    const length = text.trimEnd().length;
+    if (length > room && length <= width) {
+      nextLine(length);
+      text = text.trimStart();
+    }
     while (text.length) {
       if (!room) {
         rows.push([]);
@@ -550,9 +569,121 @@ export function renderPickerLine(line: OverviewLine, color: ColorMode, width: nu
       room -= chunk.length;
       text = text.slice(chunk.length);
     }
-  }
+  };
+  cells.forEach(append);
+  fields?.forEach((field, index) => {
+    // Keep a label with its value, and only separate fields on the same line.
+    const length = cellWidth(field);
+    if (length + (index ? 3 : 0) > room) nextLine(length);
+    else if (index) append(segment(' · ', 'dim'));
+    field.forEach(append);
+  });
   while (rows.length > 1 && rows.at(-1)!.every((part) => !part.text.trim())) rows.pop();
-  return rows.map((row) => paintLine(row, color, focused));
+  return rows;
+}
+
+function renderPanels(
+  panels: Panel[], { color, width, height, selectedId }: PrintOptions & { height?: number; selectedId?: string },
+): ScreenLine[] {
+  const natural = Math.max(...panels.flatMap(({ title, rows, hint }) => [
+    title.length + cellWidth(hint) + 10,
+    ...rows.map((line) => cellWidth(line.cells) + (line.fields ? cellWidth(joinNotes(line.fields)) : 0)
+      + (line.hint ? line.hint.length + 8 : 0) + 4),
+  ]));
+  const size = Math.min(width || natural, natural);
+  const framed = size >= 16;
+  const inside = framed ? size - 4 : Math.max(1, size);
+  const edge = (text: string) => segment(text, 'dim');
+  const side = framed ? paintLine([edge('│')], color) : '';
+  const result: ScreenLine[] = [];
+  const commands: string[] = [];
+  for (const { title, rows, hint } of panels) {
+    if (result.length) result.push({ text: '', gap: true });
+    if (framed) {
+      const room = size - title.length - 5;
+      const right = hint.length && cellWidth(hint) + 3 <= room ? [segment(' '), ...hint, edge(' ─')] : [];
+      result.push({ text: paintLine([
+        edge('╭─ '), segment(title, 'bold'), edge(' ' + '─'.repeat(room - cellWidth(right))), ...right, edge('╮'),
+      ], color) });
+    } else {
+      result.push({ text: paintLine([segment(title.slice(0, inside), 'bold')], color) });
+    }
+
+    for (const line of rows) {
+      if (!line.cells.length) {
+        result.push({ text: framed ? side + ' '.repeat(inside + 2) + side : '', gap: true });
+        continue;
+      }
+      const focused = !!line.id && selectedId === line.id;
+      const cells = focused ? [segment('❯ ', 'cyan'), ...line.cells.slice(1)] : [...line.cells];
+      if (line.hint) {
+        // Never insert a frame edge into a command, in particular a quoted GROK_HOME.
+        if (line.hint.length <= inside) {
+          cells.push(segment(' — run: ', 'dim'), segment(line.hint, 'dim'));
+        } else if (height === undefined) {
+          commands.push(line.hint.replace(/[\x00-\x1f\x7f-\x9f]/g, ' '));
+          cells.push(segment(` — see command ${commands.length} below`, 'dim'));
+        } else {
+          cells.push(segment(' — see aiu -p for login command', 'dim'));
+        }
+      }
+      for (const row of wrap(cells, inside, line.fields)) {
+        const content = framed ? [segment(' '), ...padCell(row, inside), segment(' ')] : row;
+        const text = paintLine(content, color, focused);
+        result.push({ id: line.id, text: side + text + side });
+      }
+    }
+    if (framed) result.push({ text: paintLine([edge('╰' + '─'.repeat(size - 2) + '╯')], color) });
+  }
+  for (const [index, command] of commands.entries()) {
+    result.push({ text: `Command ${index + 1}:` }, { text: command });
+  }
+  if (!height || result.length <= height) return result;
+  let excess = result.length - height;
+  return result.filter(({ gap }) => !gap || excess-- <= 0);
+}
+
+function printPanels(panels: Panel[], options: PrintOptions): string {
+  return renderPanels(panels, options).map(({ text }) => text).join('\n');
+}
+
+/** Keep account ids attached to sorted rows, even when a row takes several terminal lines. */
+export function layoutOverview(usages: AccountUsage[], now: Date, options: OverviewOptions) {
+  const advice = recommend(usages, now);
+  const providers = [...new Set(usages.map((usage) => usage.account.provider))];
+  const byProvider = (provider: ProviderId) => usages.filter((usage) => usage.account.provider === provider);
+  const adviceFor = (provider: ProviderId) => advice.providers.find((entry) => entry.provider === provider);
+  const width = options.width ?? Infinity;
+  const sections = providers.map((provider) => providerSection(provider, byProvider(provider), adviceFor(provider), now, options.activeIds));
+  const nameWidth = Math.max(...sections.map((section) => section.name.length));
+  const panels: Panel[] = [
+    {
+      title: 'Use now',
+      hint: [],
+      rows: providers.map((provider, i) => ({
+        cells: useNowLine(sections[i]!.name.padEnd(nameWidth), adviceFor(provider), byProvider(provider), sections[i]!.burnable, now, options.activeIds),
+      })),
+    },
+    {
+      title: 'Accounts',
+      hint: [activeMark, segment(' active  ', 'dim'), recommendedMark, segment(' recommended', 'dim')],
+      rows: sectionLines(sections, width - 4),
+    },
+  ];
+  if (options.tools?.length) panels.push(toolPanel(options.tools));
+  const choices = sections.flatMap((section) => section.rows.map((row) => row.id!));
+  const recommended = new Set(advice.providers.map((entry) => entry.accountId));
+  return { panels, choices, recommended };
+}
+
+export function renderOverview(usages: AccountUsage[], now: Date, options: OverviewOptions & PrintOptions): string {
+  return printPanels(layoutOverview(usages, now, options).panels, options);
+}
+
+export function renderPicker(
+  panels: Panel[], color: ColorMode, width: number, height: number, selectedId?: string,
+): ScreenLine[] {
+  return renderPanels(panels, { color, width, height, selectedId });
 }
 
 export function renderJson(usages: AccountUsage[], now: Date, tools: ToolStatus[] = [], activeIds?: ReadonlySet<string>): string {

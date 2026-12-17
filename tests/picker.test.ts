@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { EXAMPLES } from '../scripts/readme-examples.ts';
+import { EXAMPLES, NOW as exampleNow } from '../scripts/readme-examples.ts';
 import { pickAccount } from '../src/picker.ts';
 import { renderOverview } from '../src/render.ts';
 import { terminal } from './helpers/terminal.ts';
@@ -16,12 +16,39 @@ const accounts = [
 ];
 
 describe('interactive account picker', () => {
+  it('keeps recommendations, all three tools and controls in a resized 80×24 picker', async () => {
+    const example = EXAMPLES.find(({ interactive }) => interactive)!;
+    const tty = terminal();
+    const picking = pickAccount(example.usages, new Set(example.activeIds), exampleNow, 'truecolor', {
+      ...tty.streams, tools: example.tools,
+    });
+    const wide = tty.readOutput();
+    tty.output.columns = 80;
+    tty.output.emit('resize');
+    const narrow = tty.screen();
+    tty.input.write('\x1b[B\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/team@example.com' });
+    expect(wide).not.toContain('\x1b[K');
+    expect(wide.match(/\x1b\[48;2;[^m]+m/g)).toEqual(['\x1b[48;2;29;59;67m']);
+    const lines = narrow.split('\n');
+    expect(lines.length).toBeLessThanOrEqual(24);
+    expect(lines.every((line) => line.length < 80)).toBe(true);
+    expect(lines.slice(1, 4)).toEqual([
+      expect.stringMatching(/★ Claude +Switch to +me@example\.com/),
+      expect.stringMatching(/✗ ChatGPT +Week full +pro@example\.com .*back in 1d 0h/),
+      expect.stringMatching(/★ Grok +Keep using +me@example\.com/),
+    ]);
+    expect(narrow).toMatch(/❯ +★ me@example\.com/);
+    expect(narrow).toMatch(/╭─ Tools .*\n│ claude .*\n│ codex .*\n│ grok .*\n╰─+╯/);
+    expect(lines.at(-1)).toContain('Enter Switch');
+  });
+
   it.each(EXAMPLES.filter((example) => !example.interactive))('matches the normal overview for $file apart from the cursor and controls', async (example) => {
     const tty = terminal();
     const activeIds = new Set(example.activeIds);
     const options = { ...tty.streams, tools: example.tools };
     const picking = pickAccount(example.usages, activeIds, now, 'truecolor', options);
-    const text = tty.screen().split('\n').slice(0, -2).join('\n').replace(/^❯/m, ' ');
+    const text = tty.screen().split('\n').slice(0, -2).join('\n').replace('❯', ' ');
     tty.input.write('\x03');
     await picking;
     expect(text).toBe(renderOverview(example.usages, now, { activeIds, tools: example.tools, color: 'none' }));
@@ -155,6 +182,75 @@ describe('interactive account picker', () => {
     expect(frame).not.toContain('aiu login');
     expect(frame.split('\n').every((line) => line.length < 46)).toBe(true);
     expect(frame.split('\n').length).toBeLessThanOrEqual(10);
+  });
+
+  it('points to the printed login command when an automatic login hint would split', async () => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    const row = {
+      ...failed('claude', 'team@example.com', 'Login expired', 'aiu login claude --name team@example.com'),
+      loginRequired: true as const,
+    };
+    const picking = pickAccount([row], new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/team@example.com' });
+    const frame = tty.screen();
+    tty.input.write('r');
+    expect(await picking).toEqual({ action: 'reauthorize', id: 'claude/team@example.com' });
+    expect(frame).toContain('aiu -p');
+    expect(frame).not.toContain('aiu log');
+    expect(frame).toContain('Enter Reauthorize & switch');
+  });
+
+  it('scrolls through a tall account before moving the selection on a 38×8 screen', async () => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    tty.output.rows = 8;
+    const { astra, limit } = usageBuilders(now);
+    const label = 'long-account-name@example.com';
+    const row = ok('chatgpt', label, [
+      session(40, 2), week(23, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
+    ]);
+    const id = 'chatgpt/' + label;
+    const picking = pickAccount([row], new Set([id]), now, 'none', tty.streams);
+    const frames = [tty.screen()];
+    for (let i = 0; i < 15 && !frames.at(-1)!.includes('GPT-6 Pro first'); i++) {
+      tty.input.write('\x1b[B');
+      frames.push(tty.screen());
+    }
+    tty.input.write('\x1b[A');
+    const previous = tty.screen();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id });
+    expect(frames[0]).toContain('↓ More');
+    expect(frames.at(-1)).toContain('GPT-6 Pro first');
+    expect(frames.join('\n')).toMatch(/Resets in 12h 0m.*Burn +77 %/s);
+    expect(previous).toBe(frames.at(-2));
+    for (const frame of frames) {
+      expect(frame).toContain('❯');
+      expect(frame).toContain(label);
+      expect(frame.split('\n').length).toBeLessThanOrEqual(8);
+      expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
+    }
+  });
+
+  it.each(['com', 'cat'])('keeps the distinguishing .%s suffix of a 64-character label while scrolling', async (suffix) => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    tty.output.rows = 8;
+    const { astra, limit } = usageBuilders(now);
+    const prefix = 'long-company-teams-with-multiple-identities@customer.example.';
+    const rows = ['com', 'cat'].map((ending) => ok('chatgpt', prefix + ending, [
+      session(40, 2), week(100, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
+    ]));
+    const selectedId = 'chatgpt/' + prefix + suffix;
+    const picking = pickAccount(rows, new Set(), now, 'none', { ...tty.streams, selectedId });
+    const before = tty.screen();
+    tty.input.write('\x1b[B');
+    const after = tty.screen();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id: selectedId });
+    expect(before).toContain('↓ More');
+    expect(after).not.toBe(before);
+    expect(after.replace(/[│\s]/g, '')).toContain(prefix + suffix);
   });
 
   it('can reopen on the same terminal with a long notice and two lines of contextual actions', async () => {

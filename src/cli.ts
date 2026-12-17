@@ -55,6 +55,7 @@ Updates
   aiu update [${TOOL_IDS.join('|')}]...  Update named tools or all installed tools`;
 
 export interface CliDeps extends SwitchDeps {
+  columns?: number;
   providers: Partial<Record<ProviderId, Provider<unknown>>>;
   listAccounts: () => Promise<Account[]>;
   upsertAccount: (account: Account) => Promise<void>;
@@ -108,6 +109,7 @@ const defaultDeps = (): CliDeps => ({
   err: (text) => process.stderr.write(`${text}\n`),
   now: () => new Date(),
   color: colorMode(process.stdout, process.env),
+  columns: process.stdout.isTTY ? process.stdout.columns : undefined,
   lock: withFileLock,
   tools: defaultToolDeps(),
   profiles: nativeProfiles,
@@ -184,12 +186,12 @@ async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<
   }
   if (usages.length === 0) {
     deps.out(`No accounts yet. Add one with: aiu login <${SUPPORTED_PROVIDERS}> [--name <label>]`);
-    const toolsSection = renderTools(tools, { color: deps.color });
+    const toolsSection = renderTools(tools, { color: deps.color, width: deps.columns });
     if (toolsSection) deps.out(`\n${toolsSection}`);
     return 0;
   }
   if (deps.interactive && !print) return pickAndSwitch(deps, state, (account) => reauthorize(deps, account));
-  deps.out(renderOverview(usages, now, { color: deps.color, tools, activeIds }));
+  deps.out(renderOverview(usages, now, { color: deps.color, width: deps.columns, tools, activeIds }));
   return 0;
 }
 

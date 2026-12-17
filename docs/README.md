@@ -6,6 +6,9 @@
 
 | Doc | Contents |
 |---|---|
+| [Getting started](../README.md#quick-start) | installation, sign-in and the interactive account picker |
+| [Switch profiles](../README.md#switch-cli-profiles) | shell integration, direct selection and automatic switching |
+| [Usage logins](../README.md#usage-logins) | account labels, reauthorization and Grok login options |
 | [Testing policy](./testing-policy.md) | which test levels this CLI requires, and the exceptions |
 | [PR review](./agents/pr-review.md) | review before a PR is handed over |
 

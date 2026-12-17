@@ -7,9 +7,12 @@ Instructions for coding agents working in this repo. User-facing docs live in
 ## Project
 
 `aiu` is a macOS CLI (TypeScript, Node 24.2+, run directly from `src/cli.ts`)
-that shows the usage limits of Claude, ChatGPT/Codex and Grok subscriptions. Each
-provider in `src/providers/` turns its unofficial usage endpoint into the
-normalised `Limit` from `src/types.ts`; `src/render.ts` prints a table or JSON.
+that shows the usage limits of Claude, ChatGPT/Codex and Grok subscriptions
+and switches CLI profiles. Each provider in `src/providers/` turns its unofficial
+usage endpoint into the normalised `Limit` from `src/types.ts`. The interactive
+picker in `src/picker.ts` and the printed table share the layout in `src/render.ts`,
+which also formats JSON. `src/switch.ts` coordinates usage reauthorization,
+profile verification in `src/profiles.ts` and shell integration in `src/shell.ts`.
 `src/tools.ts` checks the versions of the `claude`, `codex` and `grok` CLIs and runs their own
 `update` for `aiu update`.
 

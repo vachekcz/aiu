@@ -19,7 +19,8 @@ profile verification in `src/profiles.ts` and shell integration in `src/shell.ts
 ## Commands
 
 ```bash
-npm ci              # install; also wires the Git hooks in .githooks/ (postinstall)
+npm ci              # install dependencies, wire hooks and offer optional shell integration in a terminal
+npm run setup:shell # repeat the optional prompt for zsh or bash
 npm test            # vitest; also touches the real Keychain under service ai-usage-test
 npm run typecheck   # tsc --noEmit
 npm run hooks:doctor  # check that .githooks/ is wired in this worktree

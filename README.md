@@ -10,13 +10,23 @@ the same terminal window. It runs on macOS and uses your subscription logins.
 
 ## Quick start
 
-Install with Node.js 24.2 or later on macOS.
+Install with Node.js 24.2 or later on macOS. In an interactive terminal, `npm ci`
+offers to enable account switching for future zsh or bash sessions. It shows
+the target file and the line it would append. Type **y** to accept or press
+**Enter** to leave your shell settings unchanged.
 
 ```bash
 git clone https://github.com/vachekcz/aiu.git
 cd aiu
 npm ci
+```
+
+Once installation finishes, link the command and enable switching in this terminal.
+You can skip the second line if you only want to read usage.
+
+```bash
 npm link
+eval "$(aiu shell)"
 ```
 
 Sign in to the services you use. For Grok, `aiu` automatically includes a signed-in Grok CLI.
@@ -24,7 +34,6 @@ Sign in to the services you use. For Grok, `aiu` automatically includes a signed
 ```bash
 aiu login claude           # Sign in online and paste the code
 aiu login chatgpt          # The browser returns to aiu automatically
-eval "$(aiu shell)"        # Enable switching in this zsh or bash terminal
 aiu                        # Open the interactive overview
 ```
 
@@ -45,10 +54,24 @@ Run `eval "$(aiu shell)"` again in any open terminal that has an older shell fun
 
 ## Switch CLI profiles
 
-`eval "$(aiu shell)"` defines a shell function for the current zsh or bash session.
-To load it automatically, add that line to your `~/.zshrc` or `~/.bashrc` after setting
-up your PATH. `aiu` leaves those files alone. Without the function, a switch prints
-the command to apply manually and returns a nonzero exit code.
+`eval "$(aiu shell)"` defines a function in the current zsh or bash session. To
+enable it for future terminals after installation, run `npm run setup:shell`
+from the root of the clone. The installer uses your `SHELL` to choose a file.
+
+| Shell | Startup file |
+| --- | --- |
+| zsh | `~/.zshrc` or `$ZDOTDIR/.zshrc` when an absolute `ZDOTDIR` is exported |
+| bash | `~/.bashrc`. For login shells, check that your login file sources it. |
+
+With your consent, setup appends a small block starting with `# aiu account switching`.
+It loads the function only when `aiu` is on PATH. Remove those two lines to disable it.
+Setup recognises the original manual `eval "$(aiu shell)"` line and skips existing
+integrations. If you manage your startup file through a symlink, add that line manually
+after setting up your PATH.
+
+Use `AIU_SKIP_SHELL_SETUP=1 npm ci` to skip the prompt. CI, redirected installs and
+the automatic post-merge install skip it as well. Without the function, a switch
+prints the command to apply manually and returns a nonzero exit code.
 
 ```bash
 aiu                        # Pick across all services (also aiu switch)

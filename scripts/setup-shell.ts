@@ -3,8 +3,7 @@ import { open } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
-const INIT = 'if command -v aiu >/dev/null 2>&1; then eval "$(command aiu shell)"; fi';
-const BLOCK = `# aiu account switching\n${INIT}\n`;
+const MANUAL_INIT = /^eval\s+("?)\$\(\s*(?:command\s+)?aiu\s+shell\s*\)\1\s*;?\s*(?:#.*)?$/;
 
 interface SetupOptions {
   env: NodeJS.ProcessEnv;
@@ -21,10 +20,8 @@ function startupFile(env: NodeJS.ProcessEnv): string | undefined {
   if (shell === 'bash') return join(dir, '.bashrc');
 }
 
-function enabled(contents: string): boolean {
-  return contents.split('\n').some((line) =>
-    !line.trimStart().startsWith('#') && /\beval\s+"?\$\(\s*(?:command\s+)?aiu\s+shell\s*\)"?/.test(line),
-  );
+function enabled(contents: string, init: string): boolean {
+  return contents.split('\n').some((line) => line.trim() === init || MANUAL_INIT.test(line.trim()));
 }
 
 // Read before asking. Open for writing only after consent and recheck the same file.
@@ -54,13 +51,17 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
     return;
   }
 
+  // A previous shell function may still exist after the executable was removed.
+  const bash = basename(path) === '.bashrc';
+  const lookup = bash ? 'type -P' : 'whence -p';
+  const init = `if ${lookup} aiu >/dev/null 2>&1; then eval "$(command aiu shell)"; fi`;
   try {
     const before = await readStartupFile(path);
-    if (before && enabled(before.contents)) {
+    if (before && enabled(before.contents, init)) {
       if (manual) print(`aiu is already configured in ${path}.`);
       return;
     }
-    print(`To enable account switching, aiu can append this line to ${path}:\n  ${INIT}`);
+    print(`To enable account switching, aiu can append this line to ${path}:\n  ${init}`);
     if (!await confirm('Enable aiu in future terminals? [y/N] ')) return;
 
     const flags = constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
@@ -72,12 +73,12 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
         print('The startup file changed. Run npm run setup:shell to try again.');
         return;
       }
-      await file.writeFile((before?.contents ? '\n' : '') + BLOCK);
+      await file.writeFile((before?.contents ? '\n' : '') + `# aiu account switching\n${init}\n`);
     } finally {
       await file.close();
     }
     print(`Added aiu to ${path}. Once aiu is on PATH, run eval "$(aiu shell)" in this terminal.`);
-    if (basename(path) === '.bashrc') print('For Bash login shells, make sure your login file sources ~/.bashrc.');
+    if (bash) print('For Bash login shells, make sure your login file sources ~/.bashrc.');
   } catch {
     // A read-only or symlinked dotfile must not break installation or expose its contents.
     print(`Could not configure ${path}. Add eval "$(aiu shell)" manually to enable switching.`);

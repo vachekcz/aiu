@@ -65,11 +65,12 @@ describe('optional shell setup', () => {
     expect(options.confirm).toHaveBeenCalledOnce();
     expect(await readFile(file, 'utf8')).toBe(first);
 
-    // Restrict PATH to this fixture so neither run can use the installed aiu.
-    const loadStartup = () => spawnSync(shell, ['-c', '. "$1"; echo "$existing ${loaded:-absent}"', shell, file], {
+    // Restrict PATH to this fixture so the shell cannot use the installed aiu.
+    const loadStartup = (prefix = '') => spawnSync(shell, ['-c', prefix + '. "$1"; echo "$existing ${loaded:-absent}"', shell, file], {
       env: { HOME: home, PATH: home }, encoding: 'utf8', timeout: 3000,
     });
     expect(loadStartup()).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });
+    expect(loadStartup('aiu() { :; }; ')).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });
     await writeFile(join(home, 'aiu'), '#!/bin/sh\n[ "$1" = shell ] && echo loaded=yes\n', { mode: 0o700 });
     expect(loadStartup()).toMatchObject({ status: 0, stdout: 'kept yes\n', stderr: '' });
   });
@@ -82,14 +83,28 @@ describe('optional shell setup', () => {
     expect(await readdir(home)).toEqual(['custom zsh']);
   });
 
-  it('recognises the original manual setup', async () => {
+  it.each([
+    'eval "$(aiu shell)"\n',
+    '  eval "$(command aiu shell)"; # load profile switching\n',
+  ])('recognises the original manual setup %j', async (original) => {
     const file = join(home, '.zshrc');
-    const original = 'eval "$(aiu shell)"\n';
     await writeFile(file, original);
     const options = setup();
     await offerShellSetup(options);
     expect(options.confirm).not.toHaveBeenCalled();
     expect(await readFile(file, 'utf8')).toBe(original);
+  });
+
+  it.each([
+    `alias aiu-init='eval "$(aiu shell)"'`,
+    'export EDITOR=vim # eval "$(aiu shell)"',
+  ])('still offers setup when the command is only mentioned in %j', async (line) => {
+    const file = join(home, '.zshrc');
+    await writeFile(file, line);
+    const options = setup();
+    await offerShellSetup(options);
+    expect(options.confirm).toHaveBeenCalledOnce();
+    expect(await readFile(file, 'utf8')).toContain(line + '\n# aiu account switching\n');
   });
 
   it('never writes through a symlinked startup file', async () => {

@@ -2,7 +2,7 @@ import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { ReadStream, WriteStream } from 'node:tty';
 import { stripVTControlCharacters } from 'node:util';
-import { layoutOverview, renderPickerLine, type ColorMode } from './render.ts';
+import { layoutOverview, renderPicker, type ColorMode } from './render.ts';
 import type { ToolStatus } from './tools.ts';
 import { accountId, needsLogin, type AccountUsage } from './types.ts';
 
@@ -48,8 +48,10 @@ export async function pickAccount(
       ? { ...row, hint: undefined }
       : row,
   );
-  const { lines, recommended } = layoutOverview(rows, now, { activeIds, tools });
-  const choices = lines.flatMap(({ id }) => id ? [id] : []);
+  const columns = () => (output.columns || 80) - 1;
+  let width = columns();
+  let layout = layoutOverview(rows, now, { activeIds, tools, width });
+  const { choices, recommended } = layout;
   if (choices.length === 0) return null;
   if (!input.isTTY || !output.isTTY) throw new Error('Interactive switching requires a terminal. Use aiu switch <provider>/<label>.');
 
@@ -67,26 +69,27 @@ export async function pickAccount(
       output.write('\x1b[HEnlarge terminal or press Esc\x1b[J');
       return;
     }
-    const width = (output.columns || 80) - 1;
+    if (columns() !== width) {
+      width = columns();
+      layout = layoutOverview(rows, now, { activeIds, tools, width });
+    }
     const id = choices[selected];
     const feedback = message.length > width ? message.slice(0, width - 1) + '…' : message || status;
     const footer = [feedback, ...controls(byId.get(id), activeIds.has(id), manualLogins?.get(id), width)];
-    const height = (output.rows || 24) - footer.length;
-    const body: string[] = [];
-    let focus = 0;
-    let end = 0;
-    for (const line of lines) {
-      const focused = !!line.id && line.id === id;
-      if (focused) focus = body.length;
-      body.push(...renderPickerLine(line, color, width, focused));
-      if (focused) end = body.length;
+    let height = (output.rows || 24) - footer.length;
+    const body = renderPicker(layout.panels, color, width, height, id);
+    if (!feedback && body.length > height) {
+      footer.shift();
+      height++;
     }
+    const focus = id ? body.findIndex((line) => line.id === id) : 0;
+    const end = id ? body.findLastIndex((line) => line.id === id) + 1 : 0;
     // At the ends, bring the advice or the tools back into view. Always keep the cursor visible.
     if (selected === 0) start = 0;
     else if (selected === choices.length - 1) start = focus - 2;
     start = Math.max(0, Math.min(start, body.length - height));
     start = Math.min(focus, Math.max(start, end - height));
-    const visible = [...body.slice(start, start + height), ...footer];
+    const visible = [...body.slice(start, start + height).map((line) => line.text), ...footer];
     output.write(`\x1b[H\x1b[2K${visible.join('\n\x1b[2K')}\x1b[J`);
   };
   return runPicker(input, output, draw, (key) => {
@@ -102,8 +105,8 @@ export async function pickAccount(
   });
 }
 
-/** Share raw input, cancellation and terminal cleanup between the picker and its offline prototype. */
-export async function runPicker(
+/** Restore the terminal on selection, cancellation or end of input. */
+async function runPicker(
   input: ReadStream,
   output: WriteStream,
   draw: () => void,

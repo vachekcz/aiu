@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { EXAMPLES } from '../scripts/readme-examples.ts';
+import { EXAMPLES, NOW as exampleNow } from '../scripts/readme-examples.ts';
 import { pickAccount } from '../src/picker.ts';
 import { renderOverview } from '../src/render.ts';
 import { terminal } from './helpers/terminal.ts';
@@ -16,12 +16,39 @@ const accounts = [
 ];
 
 describe('interactive account picker', () => {
+  it('keeps recommendations, all three tools and controls in a resized 80×24 picker', async () => {
+    const example = EXAMPLES.find(({ interactive }) => interactive)!;
+    const tty = terminal();
+    const picking = pickAccount(example.usages, new Set(example.activeIds), exampleNow, 'truecolor', {
+      ...tty.streams, tools: example.tools,
+    });
+    const wide = tty.readOutput();
+    tty.output.columns = 80;
+    tty.output.emit('resize');
+    const narrow = tty.screen();
+    tty.input.write('\x1b[B\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/team@example.com' });
+    expect(wide).not.toContain('\x1b[K');
+    expect(wide.match(/\x1b\[48;2;[^m]+m/g)).toEqual(['\x1b[48;2;29;59;67m']);
+    const lines = narrow.split('\n');
+    expect(lines.length).toBeLessThanOrEqual(24);
+    expect(lines.every((line) => line.length < 80)).toBe(true);
+    expect(lines.slice(1, 4)).toEqual([
+      expect.stringMatching(/★ Claude +Switch to +me@example\.com/),
+      expect.stringMatching(/✗ ChatGPT +Week full +pro@example\.com .*back in 1d 0h/),
+      expect.stringMatching(/★ Grok +Keep using +me@example\.com/),
+    ]);
+    expect(narrow).toMatch(/❯ +★ me@example\.com/);
+    expect(narrow).toMatch(/╭─ Tools .*\n│ claude .*\n│ codex .*\n│ grok .*\n╰─+╯/);
+    expect(lines.at(-1)).toContain('Enter Switch');
+  });
+
   it.each(EXAMPLES.filter((example) => !example.interactive))('matches the normal overview for $file apart from the cursor and controls', async (example) => {
     const tty = terminal();
     const activeIds = new Set(example.activeIds);
     const options = { ...tty.streams, tools: example.tools };
     const picking = pickAccount(example.usages, activeIds, now, 'truecolor', options);
-    const text = tty.screen().split('\n').slice(0, -2).join('\n').replace(/^❯/m, ' ');
+    const text = tty.screen().split('\n').slice(0, -2).join('\n').replace('❯', ' ');
     tty.input.write('\x03');
     await picking;
     expect(text).toBe(renderOverview(example.usages, now, { activeIds, tools: example.tools, color: 'none' }));

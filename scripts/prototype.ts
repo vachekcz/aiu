@@ -77,18 +77,18 @@ function render(width: number, selected: number, active: Set<string>, notice: st
     ];
   };
 
-  const suggestions = advice.providers.map(({ accountId, availableAccountId, availableAt }) => {
+  const useNow = advice.providers.map(({ accountId, availableAccountId, availableAt }) => {
     const row = rows.find(({ id }) => id === (accountId ?? availableAccountId))!;
-    const reset = formatCountdown(accountId ? row.week.resetsAt : availableAt ?? null, NOW);
-    return [
-      (accountId ? star : cross) + ink(' ' + row.name, 'text', true),
-      accountId ? ink(row.label, 'text', true) : muted(row.label),
-      accountId
-        ? ink(`${percentLeft(row.week)}% left`, 'green') + muted(wide ? ` · Resets in ${reset}` : ` · ${reset}`)
-        : ink(wide ? 'Week full' : 'Full', 'red') + muted(` · Back in ${reset}`),
-    ];
+    const service = (accountId ? star : cross) + ink(' ' + row.name, 'text', true);
+    const action = accountId
+      ? active.has(accountId) ? muted('Keep using') : title('Switch to')
+      : ink('Week full', 'red');
+    const label = accountId ? ink(row.label, 'text', true) : muted(row.label);
+    const status = accountId
+      ? ink(`${percentLeft(row.week)}% left`, 'green') + muted(` · Resets in ${formatCountdown(row.week.resetsAt, NOW)}`)
+      : muted(`Back in ${formatCountdown(availableAt ?? null, NOW)}`);
+    return pad(service, wide ? 14 : 11) + pad(action, wide ? 15 : 12) + pad(label, wide ? 24 : 18) + status;
   });
-  const useNow = [0, 1, 2].map((line) => across(suggestions.map((entry) => entry[line]!)));
 
   const widths = wide ? [10, 25, 13, 18, 6, 11] : [8, 22, 5, 10, 5, 9];
   const columns = (...cells: string[]) => cells.map((cell, i) => pad(cell, widths[i] ?? 0)).join('');

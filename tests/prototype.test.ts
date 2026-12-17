@@ -21,6 +21,12 @@ describe('overview prototype', () => {
         expect.stringContaining('Use now'), expect.stringContaining('Accounts'), expect.stringContaining('Tools'),
       ]);
       expect(lines.filter((line) => line.includes('╰'))).toHaveLength(3);
+      const start = lines.findIndex((line) => line.includes('Use now'));
+      expect(lines.slice(start + 1, start + 4)).toEqual([
+        expect.stringMatching(/★ Claude +Switch to +me@example\.com +22% left · Resets in 22h 18m/),
+        expect.stringMatching(/✗ ChatGPT +Week full +pro@example\.com +Back in 1d 0h/),
+        expect.stringMatching(/★ Grok +Keep using +me@example\.com +78% left · Resets in 4d 2h/),
+      ]);
       expect(screen).toMatch(/claude.*2\.1\.330/);
       expect(screen).toMatch(/codex.*0\.171\.0/);
       expect(screen).toMatch(/grok.*1\.0\.89/);
@@ -71,6 +77,7 @@ describe('overview prototype', () => {
     expect(initial).toMatch(/❯.*★.*me@example\.com/);
     expect(initial).toMatch(/✓.*team@example\.com/);
     expect(switched).toMatch(/❯.*✓.*me@example\.com/);
+    expect(switched).toMatch(/★ Claude +Keep using +me@example\.com/);
     expect(switched).not.toMatch(/✓.*team@example\.com/);
     expect(moved).toMatch(/❯.*team@example\.com/);
     expect(moved).toMatch(/Claude.*✓.*me@example\.com/);

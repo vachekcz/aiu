@@ -1,38 +1,60 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
-import { collectUsage, lockName } from './collect.ts';
+import { collectUsage, lockName, loginHint } from './collect.ts';
 import { collectGrokCliUsage, mergeGrokCliUsage } from './providers/grokCli.ts';
 import { withFileLock } from './lock.ts';
+import { pickAccount } from './picker.ts';
+import { accountEmail, activeAccounts, grokHomes, matchingAccounts, nativeProfiles } from './profiles.ts';
 import { providers as defaultProviders } from './providers/index.ts';
-import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome, type ColorMode } from './render.ts';
+import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
+import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
+import { pickAndSwitch, switchCommand, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
-import { accountId, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
+import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
 
 // Only providers that are implemented.
 const SUPPORTED_PROVIDERS = Object.keys(defaultProviders).join('|');
-// Short names ("personal") or e-mail addresses ("ja@pvachek.cz"); must stay Keychain-safe (see store/keychain.ts).
-const LABEL_PATTERN = /^[a-z0-9][a-z0-9_.@+-]{0,63}$/;
 const FETCH_TIMEOUT_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 30_000;
 
 const USAGE = `Usage:
-  aiu                                        show usage of all accounts and the CLI tool versions
-  aiu --json                                 same, as JSON
-  aiu login <${SUPPORTED_PROVIDERS}> [--name <label>]
-                                             add or re-login an account; the label
-                                             defaults to the login e-mail (not for grok)
-  aiu accounts                               list configured accounts
-  aiu remove <provider>/<label>              remove an account and its stored login
-  aiu update [${TOOL_IDS.join('|')}]...          update the CLI tools (all installed ones by default)`;
+  aiu                              Open the account picker in a terminal
+  aiu -p, aiu --print              Print usage and tool versions, then exit
+  aiu --json                       Print machine-readable usage and versions
+  aiu -h, aiu --help               Show this help
 
-export interface CliDeps {
+Picker
+  ↑ / ↓        Move between accounts     ✓ Active   ★ Recommended
+  Enter        Switch profiles, renewing an expired usage login if possible
+  R            Renew the selected usage login without switching
+  Q / Esc      Quit without switching
+  Redirecting input or output makes plain aiu behave like aiu --print.
+
+Switch CLI profiles
+  eval "$(aiu shell)"              Enable switching in this zsh or bash session
+  aiu switch [${TOOL_IDS.join('|')}]   Pick across all services or filter by CLI
+  aiu switch <provider>/<label>    Select a profile directly
+  aiu switch [provider] --auto     Use signed-in recommendations without prompts
+  For Codex, switch accepts codex or chatgpt. Start a new CLI session
+  in this terminal after switching. Running sessions keep their profile.
+
+Usage accounts
+  aiu login <${SUPPORTED_PROVIDERS}> [--name <label>]
+  aiu accounts                     List stored accounts
+  aiu remove <provider>/<label>    Forget a usage login and keep its CLI profile
+  Labels default to the login e-mail. A grok.com cookie requires --name.
+  Run grok login for Grok CLI. Press Enter on an expired Grok row to see
+  the full login command for that profile.
+
+Updates
+  aiu update [${TOOL_IDS.join('|')}]...  Update named tools or all installed tools`;
+
+export interface CliDeps extends SwitchDeps {
   providers: Partial<Record<ProviderId, Provider<unknown>>>;
   listAccounts: () => Promise<Account[]>;
   upsertAccount: (account: Account) => Promise<void>;
@@ -41,37 +63,29 @@ export interface CliDeps {
   saveCredentials: (id: string, credentials: unknown) => Promise<void>;
   deleteCredentials: (id: string) => Promise<void>;
   io: LoginIO;
-  out: (text: string) => void;
-  err: (text: string) => void;
-  now: () => Date;
-  color: ColorMode;
   lock: typeof withFileLock;
   tools: ToolDeps;
-  /** The signed-in `grok` CLI, or null when `grok login` has not been done. */
-  grokCli: () => Promise<AccountUsage | null>;
+  grokHomes: typeof grokHomes;
+  grokCli: (home: string) => Promise<AccountUsage | null>;
 }
 
 const terminalIO: LoginIO = {
   print: (message) => process.stderr.write(`${message}\n`),
-  prompt: async (question, options) => {
-    if (!options?.secret) {
-      const readline = createInterface({ input: process.stdin, output: process.stderr });
-      try {
-        return await readline.question(question);
-      } finally {
-        readline.close();
-      }
-    }
-    // Secret answers (e.g. a session cookie) must not stay in the terminal scrollback: readline echoes
-    // into a stream that drops everything, and only the question goes to the terminal.
-    process.stderr.write(question);
+  async prompt(question, options) {
+    // Drop readline's echo for authorization codes and cookies.
     const muted = new Writable({ write: (_chunk, _encoding, done) => done() });
-    const readline = createInterface({ input: process.stdin, output: muted, terminal: Boolean(process.stdin.isTTY) });
+    const output = options?.secret ? muted : process.stderr;
+    if (options?.secret) process.stderr.write(question);
+    const readline = createInterface({ input: process.stdin, output, terminal: Boolean(process.stdin.isTTY) });
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    const signal = this.signal ? AbortSignal.any([controller.signal, this.signal]) : controller.signal;
+    readline.once('SIGINT', cancel).once('close', cancel);
     try {
-      return await readline.question('');
+      return await readline.question(options?.secret ? '' : question, { signal });
     } finally {
       readline.close();
-      process.stderr.write('\n');
+      if (options?.secret) process.stderr.write('\n');
     }
   },
   openUrl: (url) =>
@@ -96,43 +110,76 @@ const defaultDeps = (): CliDeps => ({
   color: colorMode(process.stdout, process.env),
   lock: withFileLock,
   tools: defaultToolDeps(),
-  grokCli: () =>
+  profiles: nativeProfiles,
+  interactive: !!(process.stdin.isTTY && process.stdout.isTTY),
+  pick: pickAccount,
+  apply: applyHome,
+  grokHomes,
+  grokCli: (home) =>
     collectGrokCliUsage({
-      home: process.env.GROK_HOME ?? join(homedir(), '.grok'),
+      home,
       fetch: (input, init) => fetch(input, init),
       timeoutMs: FETCH_TIMEOUT_MS,
     }),
 });
 
-async function showUsage(deps: CliDeps, json: boolean): Promise<number> {
-  // Started first, so the version checks and the Grok CLI read run while the other accounts are collected.
-  // Neither can fail the command.
-  const toolsPromise = inspectTools(deps.tools).catch(() => []);
-  const grokPromise = deps.grokCli().catch(
-    (error: unknown): AccountUsage => ({
-      account: { provider: 'grok', label: 'cli' },
-      status: 'error',
-      message: error instanceof Error ? error.message : String(error),
+async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = true): Promise<UsageState> {
+  const tool = provider === 'chatgpt' ? 'codex' : provider;
+  const versions = includeTools ? inspectTools(deps.tools, { only: tool ? [tool] : undefined }).catch(() => []) : [];
+  const accounts = (await deps.listAccounts()).filter((account) => !provider || account.provider === provider);
+  const homes = !provider || provider === 'grok' ? await deps.grokHomes().catch(() => []) : [];
+  const [stored, grok, activeIds, tools] = await Promise.all([
+    collectUsage(accounts, {
+      providers: deps.providers,
+      loadCredentials: deps.loadCredentials,
+      saveCredentials: deps.saveCredentials,
+      now: deps.now,
+      timeoutMs: FETCH_TIMEOUT_MS,
+      refreshTimeoutMs: REFRESH_TIMEOUT_MS,
+      lock: deps.lock,
     }),
-  );
-  const accounts = await deps.listAccounts();
-  const storedPromise =
-    accounts.length === 0
-      ? Promise.resolve([])
-      : collectUsage(accounts, {
-          providers: deps.providers,
-          loadCredentials: deps.loadCredentials,
-          saveCredentials: deps.saveCredentials,
-          now: deps.now,
-          timeoutMs: FETCH_TIMEOUT_MS,
-          refreshTimeoutMs: REFRESH_TIMEOUT_MS,
-          lock: deps.lock,
-        });
-  const [tools, grok, stored] = await Promise.all([toolsPromise, grokPromise, storedPromise]);
-  const usages = mergeGrokCliUsage(stored, grok);
+    Promise.all(homes.map(async (home, index): Promise<AccountUsage | null> => {
+      try {
+        const row = await deps.grokCli(home);
+        // Only the first profile is active. A bare grok login would replace that profile's login.
+        if (index > 0 && row?.status === 'error' && row.loginRequired) {
+          return { ...row, hint: `GROK_HOME=${quoteProfilePath(home)} grok login` };
+        }
+        return row;
+      } catch (error) {
+        return {
+          account: { provider: 'grok', label: 'cli' },
+          status: 'error',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    })),
+    activeAccounts(accounts.filter((account) => account.provider !== 'grok'), deps.profiles),
+    versions,
+  ]);
+  const usages = grok.reduce(mergeGrokCliUsage, stored);
+  if (grok[0]?.account.identity) activeIds.add(accountId(grok[0].account));
+  const manualLogins = new Map<string, string>();
+  for (const account of accounts) {
+    const email = accountEmail(account);
+    if (!deps.providers[account.provider]?.reportsIdentity || !email || matchingAccounts(accounts, account.provider, email).length !== 1) {
+      manualLogins.set(accountId(account), loginHint(account));
+    }
+  }
+  // An explicitly stored grok.com cookie takes precedence over a CLI row with the same id.
+  for (const row of grok) {
+    if (!row || manualLogins.has(accountId(row.account))) continue;
+    manualLogins.set(accountId(row.account), row.status === 'error' && row.hint ? row.hint : 'grok login');
+  }
+  return { usages, activeIds, tools, manualLogins };
+}
+
+async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {
+  const state = await loadUsage(deps);
+  const { usages, activeIds, tools } = state;
   const now = deps.now();
-  if (usages.length === 0 && json) {
-    deps.out(renderJson([], now, tools));
+  if (json) {
+    deps.out(renderJson(usages, now, tools, activeIds));
     return 0;
   }
   if (usages.length === 0) {
@@ -141,11 +188,8 @@ async function showUsage(deps: CliDeps, json: boolean): Promise<number> {
     if (toolsSection) deps.out(`\n${toolsSection}`);
     return 0;
   }
-  if (json) {
-    deps.out(renderJson(usages, now, tools));
-    return 0;
-  }
-  deps.out(renderOverview(usages, now, { color: deps.color, tools }));
+  if (deps.interactive && !print) return pickAndSwitch(deps, state, (account) => reauthorize(deps, account));
+  deps.out(renderOverview(usages, now, { color: deps.color, tools, activeIds }));
   return 0;
 }
 
@@ -234,6 +278,52 @@ async function login(deps: CliDeps, providerName: string | undefined, name: stri
   return 0;
 }
 
+/** Replace only the selected usage login, after checking the new identity and limits. */
+async function reauthorize(deps: CliDeps, account: Account) {
+  const provider = deps.providers[account.provider];
+  const id = accountId(account);
+  const email = accountEmail(account);
+  if (!provider?.reportsIdentity || !email) throw new Error('Cannot verify the account e-mail.');
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const { signal } = controller;
+  process.once('SIGINT', cancel);
+  try {
+    deps.io.print(`Reauthorize ${id} as ${email}. Press Ctrl+C to cancel.`);
+    const result = await provider.login({ ...deps.io, signal }).catch(() => {
+      throw new Error('Login failed or cancelled. Saved login unchanged.');
+    });
+    signal.throwIfAborted();
+    if (result.identity?.toLowerCase() !== email) {
+      throw new Error(`Login did not match ${email}. Saved login unchanged.`);
+    }
+    const snapshot = await provider.fetchUsage(
+      result.credentials, AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
+    ).catch(() => {
+      throw new Error('Could not verify the new login. Saved login unchanged.');
+    });
+    // Do not hold the refresh lock while waiting for the browser.
+    await deps.lock(lockName(id), async () => {
+      const matches = matchingAccounts(await deps.listAccounts(), account.provider, email);
+      if (matches.length !== 1 || accountId(matches[0]!) !== id) throw new Error('Account changed while signing in. Reopen aiu.');
+      if (provider.sameSubscription) {
+        const previous = await deps.loadCredentials(id);
+        if (previous !== null && !provider.sameSubscription(previous, result.credentials)) {
+          throw new Error('Different subscription. Saved login unchanged.');
+        }
+      }
+      signal.throwIfAborted();
+      await deps.saveCredentials(id, result.credentials).catch(() => {
+        throw new Error('Could not save the new login to Keychain.');
+      });
+    });
+    // A completed Keychain write cannot be cancelled. Keep its limits, but stop before switching.
+    return { usage: { account, status: 'ok' as const, ...snapshot }, cancelled: signal.aborted };
+  } finally {
+    process.off('SIGINT', cancel);
+  }
+}
+
 async function listCommand(deps: CliDeps): Promise<number> {
   const accounts = await deps.listAccounts();
   if (accounts.length === 0) deps.out('No accounts yet.');
@@ -268,6 +358,8 @@ export async function main(argv: string[], overrides: Partial<CliDeps> = {}): Pr
       allowPositionals: true,
       options: {
         json: { type: 'boolean' },
+        print: { type: 'boolean', short: 'p' },
+        auto: { type: 'boolean' },
         name: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -283,6 +375,14 @@ export async function main(argv: string[], overrides: Partial<CliDeps> = {}): Pr
   }
 
   const [command, argument, ...extra] = positionals;
+  if ((values.print && (command !== undefined || values.json)) ||
+    (command === undefined && values.name !== undefined) ||
+    (values.auto && command !== 'switch') ||
+    (command === 'switch' && (values.json || values.name !== undefined)) ||
+    (command === 'shell' && (argument !== undefined || values.json || values.name !== undefined))) {
+    deps.err(USAGE);
+    return 2;
+  }
   if (command === 'update') {
     try {
       return await updateCommand(deps, argument === undefined ? [] : [argument, ...extra]);
@@ -298,11 +398,20 @@ export async function main(argv: string[], overrides: Partial<CliDeps> = {}): Pr
   try {
     switch (command) {
       case undefined:
-        return await showUsage(deps, values.json ?? false);
+        return await showUsage(deps, !!values.json, !!values.print);
       case 'login':
         return await login(deps, argument, values.name);
       case 'accounts':
         return await listCommand(deps);
+      case 'shell':
+        deps.out(SHELL_INIT);
+        return 0;
+      case 'switch':
+        return await switchCommand(
+          deps, argument, !!values.auto,
+          (provider, includeTools) => loadUsage(deps, provider, includeTools),
+          (account) => reauthorize(deps, account),
+        );
       case 'remove':
         return await removeCommand(deps, argument);
       default:

@@ -77,6 +77,24 @@ describe('parseChatGptUsage', () => {
 });
 
 describe('chatgptProvider.login', () => {
+  it('accepts new tokens for the same subscription only', () => {
+    const previous = { accountId: 'original', accessToken: 'old', refreshToken: 'old-rt', expiresAt: 0 };
+    expect(chatgptProvider.sameSubscription!(previous, { ...previous, accessToken: 'new' })).toBe(true);
+    expect(chatgptProvider.sameSubscription!(previous, { ...previous, accountId: 'different' })).toBe(false);
+  });
+
+  it('stops the browser callback on cancellation without exchanging a code', async () => {
+    const controller = new AbortController();
+    const io: LoginIO = {
+      signal: controller.signal,
+      print: () => undefined,
+      prompt: async () => '',
+      openUrl: async () => controller.abort(),
+    };
+    await expect(chatgptProvider.login(io)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('runs the browser flow through the localhost:1455 callback', async () => {
     const accessToken = jwt({ exp: 1_800_000_000 });
     const idToken = jwt({
@@ -87,6 +105,7 @@ describe('chatgptProvider.login', () => {
 
     let openedUrl = '';
     const io: LoginIO = {
+      signal: new AbortController().signal,
       print: () => undefined,
       prompt: async () => '',
       openUrl: async (url) => {
@@ -112,6 +131,7 @@ describe('chatgptProvider.login', () => {
     });
 
     const [tokenUrl, init] = fetchMock.mock.calls[0]!;
+    expect(init.signal).toBe(io.signal);
     expect(tokenUrl).toBe('https://auth.openai.com/oauth/token');
     expect(init.headers).toMatchObject({ 'Content-Type': 'application/x-www-form-urlencoded' });
     const form = new URLSearchParams(init.body);

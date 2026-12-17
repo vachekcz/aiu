@@ -4,6 +4,7 @@ import {
   accountId,
   AuthExpiredError,
   BlockedError,
+  LABEL_PATTERN,
   severityForPercent,
   type Account,
   type AccountUsage,
@@ -17,7 +18,6 @@ import { asArray, asDate, asNumber, asRecord, asString } from './parsing.ts';
 // never writes the file back: a refresh rotates the token and can sign the CLI out.
 const DEFAULT_PROXY = 'https://cli-chat-proxy.grok.com/v1';
 const LOGIN_HINT = 'grok login';
-const LABEL_PATTERN = /^[a-z0-9][a-z0-9_.@+-]{0,63}$/;
 
 export interface GrokCliDeps {
   /** Grok home, usually ~/.grok or $GROK_HOME. */
@@ -167,7 +167,7 @@ function accountFor(email: string | null): Account {
 }
 
 function errorUsage(account: Account, error: unknown): AccountUsage {
-  if (error instanceof AuthExpiredError) return { account, status: 'error', message: 'Login expired', hint: LOGIN_HINT };
+  if (error instanceof AuthExpiredError) return { account, status: 'error', message: 'Login expired', hint: LOGIN_HINT, loginRequired: true };
   if (error instanceof BlockedError) return { account, status: 'error', message: 'Unavailable (blocked)' };
   if (isTimeout(error)) return { account, status: 'error', message: 'Timed out' };
   return { account, status: 'error', message: error instanceof Error ? error.message : String(error) };
@@ -175,6 +175,12 @@ function errorUsage(account: Account, error: unknown): AccountUsage {
 
 function isTimeout(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+}
+
+/** Identify a CLI profile without fetching billing information or refreshing its login. */
+export async function grokEmail(home: string): Promise<string | null> {
+  const loaded = await loadSession(home);
+  return loaded && 'session' in loaded ? loaded.session.email : null;
 }
 
 async function loadSession(home: string): Promise<{ session: CliSession } | { error: string } | null> {

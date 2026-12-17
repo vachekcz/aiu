@@ -145,6 +145,7 @@ describe('collectUsage', () => {
       account: claudePersonal,
       status: 'error',
       message: 'Login expired',
+      loginRequired: true,
       hint: 'aiu login claude --name personal',
     });
   });

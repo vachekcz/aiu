@@ -1,15 +1,17 @@
 /**
- * Renders the README examples: the default output for typical situations, drawn as terminal-style SVGs
- * in docs/examples/, so the README shows the colours GitHub strips from code blocks.
+ * Renders the picker and the static overview as terminal-style SVGs in docs/examples/,
+ * so the README shows the colours GitHub strips from code blocks.
  * Run `npm run docs:examples` after changing the output; tests/readme-examples.test.ts fails while the
  * committed SVGs are out of date.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pickAccount } from '../src/picker.ts';
 import { renderOverview } from '../src/render.ts';
 import type { ToolStatus } from '../src/tools.ts';
 import type { AccountUsage } from '../src/types.ts';
+import { terminal } from '../tests/helpers/terminal.ts';
 import { usageBuilders } from '../tests/helpers/usage.ts';
 
 const NOW = new Date('2026-11-19T19:42:00Z');
@@ -27,23 +29,30 @@ const CHATGPT = DAY + 37 / 60;
 export interface Example {
   file: string;
   usages: AccountUsage[];
+  activeIds: string[];
   tools?: ToolStatus[];
+  interactive?: boolean;
 }
 
+const TYPICAL: Example = {
+  file: 'typical.svg',
+  activeIds: ['claude/team@example.com', 'chatgpt/pro@example.com', 'grok/me@example.com'],
+  usages: [
+    ok('claude', 'work@example.com', [session(3, SESSION), week(9, LATE), fable(0, LATE)]),
+    ok('claude', 'team@example.com', [session(0, null), week(79, MID), fable(100, MID)]),
+    ok('claude', 'me@example.com', [session(20, SESSION), week(78, SOON), fable(100, SOON)]),
+    ok('chatgpt', 'pro@example.com', [chatgptWeek(100, CHATGPT), astra('blocked', CHATGPT)]),
+    // 16 + 6 = 22: the note is the Week bar split by product, not two more limits.
+    ok('grok', 'me@example.com', [{ ...week(22, 4 * DAY + 2, 'Week'), detail: 'Grok Build 16 % · Grok Bot 6 %' }]),
+  ],
+};
+
 export const EXAMPLES: Example[] = [
-  {
-    file: 'typical.svg',
-    usages: [
-      ok('claude', 'work@example.com', [session(3, SESSION), week(9, LATE), fable(0, LATE)]),
-      ok('claude', 'team@example.com', [session(0, null), week(79, MID), fable(100, MID)]),
-      ok('claude', 'me@example.com', [session(20, SESSION), week(78, SOON), fable(100, SOON)]),
-      ok('chatgpt', 'pro@example.com', [chatgptWeek(100, CHATGPT), astra('blocked', CHATGPT)]),
-      // 16 + 6 = 22: the note is the Week bar split by product, not two more limits.
-      ok('grok', 'me@example.com', [{ ...week(22, 4 * DAY + 2, 'Week'), detail: 'Grok Build 16 % · Grok Bot 6 %' }]),
-    ],
-  },
+  { ...TYPICAL, file: 'picker.svg', interactive: true },
+  TYPICAL,
   {
     file: 'session-full.svg',
+    activeIds: ['claude/me@example.com', 'chatgpt/pro@example.com'],
     usages: [
       ok('claude', 'me@example.com', [session(100, SESSION), week(78, SOON), fable(100, SOON)]),
       ok('claude', 'team@example.com', [session(0, null), week(79, MID), fable(100, MID)]),
@@ -53,6 +62,7 @@ export const EXAMPLES: Example[] = [
   },
   {
     file: 'weekly-used-up.svg',
+    activeIds: ['claude/team@example.com'],
     usages: [
       ok('claude', 'me@example.com', [session(30, 2.4), week(60, SOON), fable(100, SOON)]),
       ok('claude', 'team@example.com', [session(0, null), week(100, MID), fable(100, MID)]),
@@ -61,6 +71,7 @@ export const EXAMPLES: Example[] = [
   },
   {
     file: 'lapse-risk.svg',
+    activeIds: ['claude/me@example.com'],
     usages: [
       ok('claude', 'work@example.com', [session(3, SESSION), week(9, LATE), fable(0, LATE)]),
       ok('claude', 'me@example.com', [session(10, 4), week(35, 9), fable(40, 9)]),
@@ -69,6 +80,7 @@ export const EXAMPLES: Example[] = [
   },
   {
     file: 'nothing-usable.svg',
+    activeIds: ['claude/me@example.com', 'chatgpt/pro@example.com'],
     usages: [
       ok('claude', 'me@example.com', [session(100, SESSION), week(78, SOON), fable(100, SOON)]),
       ok('claude', 'team@example.com', [session(0, null), week(100, MID), fable(100, MID)]),
@@ -78,6 +90,7 @@ export const EXAMPLES: Example[] = [
   },
   {
     file: 'errors.svg',
+    activeIds: ['claude/team@example.com', 'chatgpt/pro@example.com'],
     usages: [
       ok('claude', 'me@example.com', [session(20, SESSION), week(78, SOON), fable(100, SOON)]),
       failed('claude', 'team@example.com', 'Login expired', 'aiu login claude --name team@example.com'),
@@ -88,6 +101,7 @@ export const EXAMPLES: Example[] = [
   },
   {
     file: 'tools.svg',
+    activeIds: ['claude/me@example.com', 'chatgpt/pro@example.com'],
     usages: [
       ok('claude', 'me@example.com', [session(20, SESSION), week(78, SOON), fable(100, SOON)]),
       ok('chatgpt', 'pro@example.com', [chatgptWeek(35, CHATGPT), astra(20, CHATGPT)]),
@@ -121,26 +135,30 @@ const hex = (value: string) => Number(value).toString(16).padStart(2, '0');
  * Splits one line of the renderer's 24-bit output into styled runs, tracking the column each run starts
  * at. The colours come from the escape codes themselves, so the images show exactly what the CLI prints.
  */
-function runsOf(line: string): Run[] {
+function runsOf(line: string) {
   const runs: Run[] = [];
   let color = FOREGROUND;
+  let background: string | undefined;
   let bold = false;
   let column = 0;
   for (const part of line.split(/(\x1b\[[\d;]+m)/)) {
     const code = part.match(/^\x1b\[([\d;]+)m$/)?.[1];
     if (code !== undefined) {
-      const rgb = code.match(/^38;2;(\d+);(\d+);(\d+)$/);
-      if (code === '0') [color, bold] = [FOREGROUND, false];
+      const rgb = code.match(/^([34]8);2;(\d+);(\d+);(\d+)$/);
+      if (code === '0' || code === '22;39') [color, bold] = [FOREGROUND, false];
       else if (code === '1') bold = true;
-      else if (rgb) color = `#${hex(rgb[1]!)}${hex(rgb[2]!)}${hex(rgb[3]!)}`;
-      else throw new Error(`unexpected escape code ${JSON.stringify(code)}: render with color 'truecolor'`);
+      else if (rgb) {
+        const value = `#${hex(rgb[2]!)}${hex(rgb[3]!)}${hex(rgb[4]!)}`;
+        if (rgb[1] === '48') background = value;
+        else color = value;
+      } else throw new Error(`unexpected escape code ${JSON.stringify(code)}: render with color 'truecolor'`);
       continue;
     }
     if (part.length === 0) continue;
     runs.push({ column, text: part, color, bold });
     column += part.length;
   }
-  return runs;
+  return { runs, background };
 }
 
 const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -154,9 +172,13 @@ export function toSvg(ansi: string): string {
   const columns = Math.max(...lines.map((line) => line.replace(/\x1b\[[\d;]+m/g, '').length));
   const width = Math.ceil(columns * CHAR_WIDTH + 2 * PADDING);
   const height = Math.ceil(lines.length * LINE_HEIGHT + 2 * PADDING - (LINE_HEIGHT - FONT_SIZE));
+  const rows = lines.map(runsOf);
+  const highlights = rows.flatMap(({ background }, row) =>
+    background ? [`<rect y="${PADDING + row * LINE_HEIGHT - 3}" width="${width}" height="${LINE_HEIGHT}" fill="${background}"/>`] : [],
+  );
   // Each word is placed on its own column: renderers that collapse spaces then cannot shift the rest.
-  const texts = lines.flatMap((line, row) =>
-    runsOf(line).flatMap((run) =>
+  const texts = rows.flatMap(({ runs }, row) =>
+    runs.flatMap((run) =>
       [...run.text.matchAll(/\S+/g)].map((word) => {
         const x = (PADDING + (run.column + word.index) * CHAR_WIDTH).toFixed(1);
         const y = (PADDING + FONT_SIZE + row * LINE_HEIGHT - 3).toFixed(1);
@@ -169,6 +191,7 @@ export function toSvg(ansi: string): string {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `<rect width="${width}" height="${height}" rx="8" fill="#121614"/>`,
+    ...highlights,
     `<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="${FONT_SIZE}">`,
     ...texts,
     '</g>',
@@ -177,14 +200,24 @@ export function toSvg(ansi: string): string {
   ].join('\n');
 }
 
-export const renderExample = (example: Example): string => toSvg(renderOverview(example.usages, NOW, { color: 'truecolor', ...(example.tools ? { tools: example.tools } : {}) }));
+export async function renderExample({ usages, activeIds, tools, interactive }: Example): Promise<string> {
+  const active = new Set(activeIds);
+  if (!interactive) return toSvg(renderOverview(usages, NOW, { color: 'truecolor', activeIds: active, tools }));
+
+  const tty = terminal();
+  const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools });
+  tty.input.end('q');
+  await picking;
+  // Keep the colours, dropping the screen, cursor and line-clearing commands.
+  return toSvg(tty.output.read().toString().replace(/\x1b\[\??\d*[hlHJK]/g, ''));
+}
 
 export const EXAMPLES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'examples');
 
 if (import.meta.main) {
   mkdirSync(EXAMPLES_DIR, { recursive: true });
   for (const example of EXAMPLES) {
-    writeFileSync(join(EXAMPLES_DIR, example.file), renderExample(example));
+    writeFileSync(join(EXAMPLES_DIR, example.file), await renderExample(example));
     console.log(`wrote docs/examples/${example.file}`);
   }
 }

@@ -1,71 +1,180 @@
-# aiu — AI subscription usage
+# aiu — AI subscription usage and account switching
 
-Shows the current usage limits of your AI subscriptions (Claude, ChatGPT/Codex, Grok) in one table,
-and whether their CLI tools have an update.
-Uses each subscription's own login (OAuth / browser session), not API keys. macOS only.
+See how much time and usage you have left on **Claude, ChatGPT/Codex and Grok**.
+`aiu` recommends an account for each service and lets you switch CLI profiles from
+the same terminal window. It runs on macOS and uses your subscription logins.
 
-## Install
+![Interactive aiu picker with a cursor on the recommended Claude account, a check mark on the active profile and keyboard shortcuts below the table](docs/examples/picker.svg)
 
-Requires Node 24.2+.
+[Quick start](#quick-start) · [Switch CLI profiles](#switch-cli-profiles) · [Usage logins](#usage-logins) · [Read the overview](#read-the-overview) · [CLI tool versions](#cli-tool-versions)
 
-```bash
-npm install
-npm link        # puts `aiu` on your PATH
-```
+## Quick start
 
-`aiu` runs straight from this clone, so `git pull` is the whole update; the post-merge hook (see
-[Development](#development)) runs `npm ci` when the dependencies changed.
-
-## Usage
+Install with Node.js 24.2 or later on macOS.
 
 ```bash
-aiu login claude                     # opens the browser; paste the code shown after login
-aiu login chatgpt                    # opens the browser; returns automatically
-aiu login grok --name main           # optional: a grok.com cookie, when it is not the grok CLI login
-aiu                                  # which account to use now; a signed-in grok CLI is included
-aiu --json                           # same, machine-readable
-aiu accounts                         # list configured accounts
-aiu remove claude/me@example.com     # forget an account
-aiu update                           # update the claude, codex and grok CLIs
-aiu update claude                    # update just one (or several: aiu update codex grok)
+git clone https://github.com/vachekcz/aiu.git
+cd aiu
+npm ci
+npm link
 ```
 
-`aiu` prints two sections:
+Sign in to the services you use. For Grok, `aiu` automatically includes a signed-in Grok CLI.
 
-![aiu output: Use now names the Claude account to work on, says ChatGPT is used up, and names the Grok account. Accounts lists three Claude accounts, one ChatGPT account and one Grok account. The Grok note splits that Week bar into Grok Build and Grok Bot](docs/examples/typical.svg)
+```bash
+aiu login claude           # Sign in online and paste the code
+aiu login chatgpt          # The browser returns to aiu automatically
+eval "$(aiu shell)"        # Enable switching in this zsh or bash terminal
+aiu                        # Open the interactive overview
+```
 
-`Use now` names, per service, the account to work on: the one whose weekly limit resets first (an
-unknown reset counts as last), so as little allowance as possible lapses unused. It skips accounts whose
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ | Move between accounts, including expired logins. |
+| Enter | Switch to the selected CLI profile. Renew an expired usage login first when supported. |
+| R | Renew the selected usage login and update its limits without switching profiles. |
+| Q / Esc / Ctrl+C | Leave the picker without switching. |
+
+**Just want the table?** Run `aiu -p` or `aiu --print`. For scripts, use `aiu --json`.
+Plain `aiu` also prints once and exits when input or output is redirected. Run `aiu --help`
+for the command reference.
+
+**Upgrading an existing clone?** Run `git pull` on your main branch. The linked command runs
+directly from the clone. The [post-merge hook](#development) updates dependencies when needed.
+Run `eval "$(aiu shell)"` again in any open terminal that has an older shell function.
+
+## Switch CLI profiles
+
+`eval "$(aiu shell)"` defines a shell function for the current zsh or bash session.
+To load it automatically, add that line to your `~/.zshrc` or `~/.bashrc` after setting
+up your PATH. `aiu` leaves those files alone. Without the function, a switch prints
+the command to apply manually and returns a nonzero exit code.
+
+```bash
+aiu                        # Pick across all services (also aiu switch)
+aiu switch claude          # Filter by CLI
+aiu switch codex           # Also accepts chatgpt
+aiu switch grok
+aiu switch claude/work     # Select the account labelled work
+aiu switch codex --auto    # Use the Codex recommendation without prompting
+aiu switch --auto          # Try the recommendation for each service
+```
+
+The cursor `❯` starts on the first recommended account that is not already active.
+If all recommendations are active, it starts on the first one. When no account can
+be recommended, use an arrow key to select a row before pressing Enter.
+
+**Start a new `claude`, `codex` or `grok` session in the same terminal after switching.**
+The shell function sets or unsets `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GROK_HOME`.
+Running sessions, other terminals and desktop apps keep their profiles. Select the previous
+account to switch back. Each profile may have its own settings, plugins and history.
+
+The first switch may open the CLI's own login. Sign in with the e-mail associated with
+the selected account. `aiu` verifies the CLI identity before applying a profile and stops
+if several accounts for that service share an e-mail. Claude Code can reuse verified
+profiles in `~/.claude-profiles/*` and `~/.claude-quotabar-*`.
+
+`--auto` never opens a login. It skips services without a usable recommendation and
+reports missing profiles. A successful switch for another service still takes effect.
+
+## Usage logins
+
+The login used to read limits is separate from the profile used to run Claude Code or Codex.
+`aiu` never copies or refreshes their tokens.
+
+```bash
+aiu login claude --name work       # Save under a short label
+aiu accounts                       # List stored usage logins
+aiu remove claude/work             # Forget that usage login and keep the CLI profile
+```
+
+Without `--name`, `aiu login` labels a Claude or ChatGPT account with the e-mail it logged in with,
+e.g. `claude/me@example.com`. Logging in again to an account `aiu` already knows, even one added under
+another label, renews that account instead of adding it twice. Pass `--name` for a shorter label, or
+when one e-mail has several subscriptions (e.g. a personal and a team plan) and each needs its own
+label. `--name` uses exactly the label given, so to rename an account, log in with the new name and
+remove the old entry (`aiu remove claude/me@example.com`). The grok.com cookie login does not report
+the e-mail, so `aiu login grok` always needs `--name`.
+
+To add several accounts of the same service, switch the account in the browser
+(or use a private window) before each `aiu login`.
+
+### Renew an expired login
+
+Move to the expired row and press **R** to renew just that login, or **Enter** to
+renew it and switch. For Claude and ChatGPT, `aiu` checks the e-mail and loads the
+limits before saving the login under the existing label. For ChatGPT it also checks
+the subscription ID when available. After **R**, the cursor stays on the account even
+if the refreshed limits change the order. Ctrl+C during authorization returns to the picker.
+If the new login was already saved, the picker keeps its updated limits and cancels the switch.
+
+When `aiu` cannot verify an account automatically, select the expired row and press
+**Enter**. The picker closes and prints the full manual login command for that account.
+You can also find the command in `aiu -p`. A full usage window or a network error does
+not trigger reauthorization.
+
+### Grok
+
+A signed-in `grok` CLI (`grok login`) is included without `aiu login`. `aiu` reads its shared usage pool
+from the billing endpoint the CLI uses, with the access token already in `~/.grok/auth.json` (or
+`$GROK_HOME/auth.json`). It does not refresh the token or write the file back. The row is labelled with the
+account e-mail. The Week bar in the first image is that whole pool. `Grok Build 16 % · Grok Bot 6 %` is
+the same 22 % split by product, the CLI and chat on grok.com. When the token has expired, the row says
+`Login expired`. Use the command shown after pressing Enter. For an inactive profile, keep the
+`GROK_HOME='…'` prefix so `grok login` targets the selected profile.
+
+Use `aiu login grok --name <label>` for a separate grok.com session. It stores the `cookie` header
+and user agent of a logged-in grok.com tab (the command prints where to copy them). Paid plans show
+their weekly usage pool, free accounts their query quota. When the cookie expires, the row shows
+`Login expired`. Run the same command again and paste a fresh cookie. If Cloudflare refuses the request,
+the row says `Unavailable (blocked)`. An `aiu login grok` with the same label as the CLI account is the
+one that is shown.
+
+Use the e-mail as the cookie label to match a Grok CLI profile. A cookie alone cannot
+sign in to Grok CLI. With a custom `GROK_CLI_CHAT_PROXY_BASE_URL`, `aiu` reads only
+the current Grok profile and disables Grok switching.
+
+## Read the overview
+
+The picker and [printed table](docs/examples/typical.svg) share the same layout.
+
+`Use now` recommends an account for each service. It prioritizes the earliest weekly reset
+(unknown dates come last) so less allowance goes unused. It skips accounts whose
 5h or weekly limit is used up and accounts that report neither limit. Accounts with less than 10 % of
 their 5h window left come last, because they would stop again within minutes, and accounts without a
 weekly limit come after those with one. When an account due earlier is only waiting for its 5h window,
 the line says when to switch back to it. When no account is usable, it says which one frees up first.
 
-`Accounts` lists every account per service in the order to burn its weekly allowance. `▶` marks the
-account to use now, `‖` one waiting for its 5h window (it keeps its place in the order), `✗` one whose
-weekly limit is used up (listed after the others, by when it frees up) and `!` one that failed, with the
-command that fixes it. The columns are shared by all services, so a service without a 5h window shows `—`.
-Bars are green below 50 %, orange from 50 % and red from 80 %; a used-up limit is always red. Each
-model with its own limit (e.g. Fable) gets a column: a used-up model shows `✗ used` when it comes back with
-the weekly reset, `✗` with its own countdown when it comes back at another time, and `✗ unknown` when
-that time is not known. `Fable first` marks the first account in the
-order that still has room for it. `Burn` is how much of the weekly allowance is left, coloured by the
-pace needed to use it up before the reset: green below 1.5 %/h, orange up to 3 %/h, red above, and the
-note names that pace once it is 1.5 %/h or more. On a Grok row the same note is the Week bar split by
-product. Grok Build is the CLI, Grok Bot is chat on grok.com, and the two percentages add up to the bar
-(in the image, 16 % + 6 % = 22 %).
+`Accounts` groups accounts by service and orders them by weekly reset.
 
-Terminals that announce 24-bit colour (`COLORTERM=truecolor` or `24bit`) show exactly the shades of
-the images in this README. Other terminals get their theme's basic red, green, yellow and cyan instead,
-and `NO_COLOR` or piping the output turns colour off. The shades are made for a dark background; on a
-light one, run `COLORTERM= aiu` to keep your theme's colours.
+| Symbol | Meaning |
+| --- | --- |
+| `❯` | Selected row in the picker |
+| `✓` | Active CLI account in this terminal |
+| `★` | Recommended account, which may also be active |
+| `‖` | Waiting for the 5h window to reset |
+| `✗` | Weekly allowance used up |
+| `!` | Could not load usage. A login command appears when available. |
+
+- **Usage bars** turn orange at 50 % and red at 80 %. A dash means the service has no
+  limit for that column.
+- **Model columns** show individual limits. For a used-up model, `✗ used` means it resets
+  with the weekly allowance. A countdown gives a separate reset time and `✗ unknown` means
+  the time is unavailable. `Fable first` marks the first account with room for Fable.
+- **Burn** shows how much weekly allowance remains. The colour reflects the hourly pace
+  needed to spend it before the reset. The note shows that pace from 1.5 %/h. For Grok,
+  the note instead shows the breakdown by product.
+
+Terminals that report `COLORTERM=truecolor` or `24bit` use the colours shown here.
+For a light background, try `COLORTERM= aiu` to use your terminal's palette.
+Set `NO_COLOR=1` or pipe the output to disable colours.
 
 ### What it shows in other situations
 
 The images below are the real output for made-up accounts, rendered by `npm run docs:examples`.
 
 **The account due first has a full 5h window.** It keeps its place in the order, marked `‖` with the
-time its window frees up. `▶` moves to the next account, and `Use now` says when to switch back.
+time its window frees up. `★` moves to the next account, and `Use now` says when to switch back.
 
 ![aiu output with the first Claude account waiting for its 5h window](docs/examples/session-full.svg)
 
@@ -84,44 +193,22 @@ for their 5h window stay in the order, the one with a used-up week goes below it
 
 ![aiu output where every Claude account is waiting, and ChatGPT is usable](docs/examples/nothing-usable.svg)
 
-**Errors and missing data.** A failed account is listed last with the command that fixes it, an account
-without a known reset goes after the ones with one, and a service whose accounts all failed says so.
+**Errors and missing data.** Failed accounts appear below the others. An unknown
+reset sorts after known dates. If every account for a service fails, `Use now` reports it.
 
 ![aiu output with an expired Claude login, an unknown reset and a blocked Grok account](docs/examples/errors.svg)
 
-`aiu --json` prints the same data for scripts: each limit carries a `kind` (`session`, `weekly` or
+### JSON output
+
+`aiu --json` includes `active` on each account. It is true when the current CLI login
+matches that account. Each limit carries a `kind` (`session`, `weekly` or
 `model`) when known, and a top-level `recommendation` object holds the advice (`providers`, `models` and
 `plan`).
 
-Without `--name`, `aiu login` labels a Claude or ChatGPT account with the e-mail it logged in with,
-e.g. `claude/me@example.com`. Logging in again to an account `aiu` already knows, even one added under
-another label, renews that account instead of adding it twice. Pass `--name` for a shorter label, or
-when one e-mail has several subscriptions (e.g. a personal and a team plan) and each needs its own
-label. `--name` uses exactly the label given, so to rename an account, log in with the new name and
-remove the old entry (`aiu remove claude/me@example.com`). The grok.com cookie login does not report
-the e-mail, so `aiu login grok` always needs `--name`.
+## CLI tool versions
 
-To add several accounts of the same service, switch the account in the browser
-(or use a private window) before each `aiu login`.
-
-A signed-in `grok` CLI (`grok login`) is included without `aiu login`. `aiu` reads its shared usage pool
-from the billing endpoint the CLI uses, with the access token already in `~/.grok/auth.json` (or
-`$GROK_HOME`). It does not refresh the token or write the file back. The row is labelled with the
-account e-mail. The Week bar in the first image is that whole pool; `Grok Build 16 % · Grok Bot 6 %` is
-the same 22 % split by product, the CLI and chat on grok.com. When the token has expired, the row says
-`Login expired` and the fix is `grok login`.
-
-`aiu login grok` is for a grok.com session that is not that CLI login. It stores the `cookie` header
-and user agent of a logged-in grok.com tab (the command prints where to copy them). Paid plans show
-their weekly usage pool, free accounts their query quota. The cookie cannot be refreshed: when grok.com
-logs it out, the row says `Login expired` and you paste a fresh one. If Cloudflare refuses the request,
-the row says `Unavailable (blocked)`. An `aiu login grok` with the same label as the CLI account is the
-one that is shown.
-
-### CLI tool versions
-
-When `claude`, `codex` or `grok` is installed, the output ends with a `Tools` section: the installed
-version of each tool and, in orange, the newer version when there is one.
+The `Tools` section shows installed versions of `claude`, `codex` and `grok`.
+A newer version appears in orange when available.
 
 ![aiu output ending with a Tools section: claude and codex have a newer version, grok is up to date](docs/examples/tools.svg)
 
@@ -129,7 +216,8 @@ The latest versions come from the npm registry (`claude`, `codex`) and from `gro
 are looked up at most once a day, in parallel with the usage, and a lookup that fails or takes more than
 3 seconds just leaves the newer version out. `aiu --json` lists the same under `tools`.
 
-`aiu update` runs each tool's own `update` command, one tool after another, and prints what happened:
+Run `aiu update` for all installed tools or `aiu update claude codex` for specific ones.
+Each tool runs its own update command in turn. Here's a sample result.
 
 ```
   claude   2.1.330 → 2.1.341   ✓ updated
@@ -137,15 +225,20 @@ are looked up at most once a day, in parallel with the usage, and a lookup that 
   grok     1.0.89              ✓ already latest
 ```
 
-Name the tools to update only those (`chatgpt` also means `codex`). A tool that is already up to date is
-not run. A tool whose `update` succeeds but leaves it on an older version (it may follow a slower release
-channel) is reported as failed. One failing tool does not stop the others; the command then exits with code 1.
+`chatgpt` is an alias for `codex`. Tools already up to date are skipped. If an update
+leaves an older version installed, `aiu` reports a failure. It continues with the remaining
+tools and exits with code 1 if any update failed.
 
-## How it stores things
+## Storage
 
-- Tokens: macOS Keychain, service `ai-usage` (never in plain files, never in process arguments).
-- Account list (no secrets): `~/.config/ai-usage/accounts.json`.
-- Each account has its own login, separate from Claude Code and Codex, so `aiu` never logs those tools out.
+- Usage logins created by `aiu login` live in macOS Keychain under service `ai-usage`.
+- `~/.config/ai-usage/accounts.json` stores account labels and identities.
+- New CLI profiles live under `~/.config/ai-usage/profiles/<provider>/<label>`. Each CLI manages
+  its own login. Grok CLI manages its own `auth.json`. `aiu remove` removes the usage login
+  and leaves CLI profiles intact.
+- New Codex profiles use the system keyring. Before starting a Codex login in an existing
+  managed profile, `aiu` requires `cli_auth_credentials_store = "keyring"` as the first
+  setting in a regular `config.toml` file. Keep that setting unique and above any tables.
 
 The usage endpoints are unofficial and may change without notice.
 
@@ -155,6 +248,7 @@ The usage endpoints are unofficial and may change without notice.
 npm test
 npm run typecheck
 npm run docs:links
+npm run docs:examples     # Regenerate the README images after output changes
 ```
 
 `npm run docs:links` checks relative links under `docs/`. It skips `docs/superpowers/`.

@@ -18,6 +18,6 @@ if git diff --quiet ORIG_HEAD HEAD -- package-lock.json; then
 fi
 
 echo "package-lock.json changed — running npm ci…"
-if ! npm ci; then
+if ! AIU_SKIP_SHELL_SETUP=1 npm ci; then
   echo "⚠ npm ci failed; run it by hand." >&2
 fi

@@ -1,0 +1,149 @@
+import type { pickAccount, PickerAction } from './picker.ts';
+import { findProfile, type ProfileDeps } from './profiles.ts';
+import { findKind, percentLeft, recommend } from './recommend.ts';
+import type { ColorMode } from './render.ts';
+import type { applyHome } from './shell.ts';
+import { resolveToolId, type ToolStatus } from './tools.ts';
+import { accountId, LABEL_PATTERN, needsLogin, type Account, type AccountUsage, type ProviderId } from './types.ts';
+
+export interface SwitchDeps {
+  profiles: ProfileDeps;
+  interactive: boolean;
+  pick: typeof pickAccount;
+  apply: typeof applyHome;
+  now: () => Date;
+  color: ColorMode;
+  out: (text: string) => void;
+  err: (text: string) => void;
+}
+
+export interface UsageState {
+  usages: AccountUsage[];
+  activeIds: ReadonlySet<string>;
+  tools: ToolStatus[];
+  manualLogins: ReadonlyMap<string, string>;
+}
+
+function remaining(usage: AccountUsage): string {
+  if (usage.status !== 'ok') return '';
+  const parts = (['session', 'weekly'] as const).flatMap((kind) => {
+    const limit = findKind(usage, kind);
+    const left = percentLeft(limit);
+    return limit && left !== undefined ? [`${limit.label} ${Math.floor(left)}% left`] : [];
+  });
+  return parts.length ? `  ·  ${parts.join('  ·  ')}` : '';
+}
+
+type Reauthorize = (account: Account) => Promise<AccountUsage>;
+
+async function selectAccount(
+  deps: SwitchDeps, state: UsageState, { id, action }: PickerAction, allowLogin: boolean, reauthorize: Reauthorize,
+) {
+  const { activeIds, usages, manualLogins } = state;
+  let target = usages.find((usage) => accountId(usage.account) === id);
+  if (!target) throw new Error(`No such account: ${id}`);
+  const { account } = target;
+  if (action === 'reauthorize' || needsLogin(target)) {
+    const manual = manualLogins.get(id);
+    if (manual) throw new Error(`Sign in again with: ${manual}`);
+    if (!allowLogin) throw new Error(`Login required. Run in a terminal: aiu switch ${id}`);
+    const updated = await reauthorize(account);
+    state.usages = usages.map((row) => row === target ? updated : row);
+    target = updated;
+    if (action === 'reauthorize') return 'renewed';
+  }
+  if (activeIds.has(id)) {
+    deps.out(`✓ ${id} is already active${remaining(target)}`);
+    return 'active';
+  }
+  const accounts = usages.map((usage) => usage.account);
+  const current = accounts.find((item) => item.provider === account.provider && activeIds.has(accountId(item)));
+  const home = await findProfile(account, accounts, deps.profiles, allowLogin, deps.out);
+  if (!deps.apply(account.provider, home, deps.out)) {
+    deps.out(`Selected ${id}. The current shell has not changed.`);
+    return 'unapplied';
+  }
+  deps.out(`✓ ${current ? accountId(current) + ' → ' : ''}${id}${remaining(target)}`);
+  return 'switched';
+}
+
+const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessions keep their profile.';
+
+export async function pickAndSwitch(deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize): Promise<number> {
+  let selectedId: string | undefined;
+  let notice: string | undefined;
+  while (true) {
+    const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
+      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice,
+    });
+    if (!choice) return 0;
+    selectedId = choice.id;
+    try {
+      const result = await selectAccount(deps, state, choice, true, reauthorize);
+      if (result === 'renewed') {
+        notice = `✓ Reauthorized ${choice.id}. Limits updated.`;
+        continue;
+      }
+      if (result === 'switched') deps.out(SESSION_NOTICE);
+      return result === 'unapplied' ? 1 : 0;
+    } catch (error) {
+      notice = error instanceof Error ? error.message : 'Switch failed';
+    }
+  }
+}
+
+export async function switchCommand(
+  deps: SwitchDeps, argument: string | undefined, auto: boolean,
+  load: (provider: ProviderId | undefined, includeTools: boolean) => Promise<UsageState>,
+  reauthorize: Reauthorize,
+): Promise<number> {
+  const [name, label, ...extra] = argument?.split('/') ?? [];
+  const tool = name && resolveToolId(name);
+  if ((argument !== undefined && !tool) || (label !== undefined && !LABEL_PATTERN.test(label)) || extra.length || (auto && label)) {
+    deps.err('Usage: aiu switch [claude|codex|chatgpt|grok] [--auto] or aiu switch <provider>/<label>');
+    return 2;
+  }
+  if (!label && !auto && !deps.interactive) {
+    deps.err('Interactive switching requires a terminal. Use aiu switch <provider>/<label> or --auto.');
+    return 2;
+  }
+  const provider = tool === 'codex' ? 'chatgpt' : tool || undefined;
+  const state = await load(provider, !label && !auto);
+  const { usages } = state;
+  if (!usages.length) {
+    const login = provider === 'grok' ? 'grok login' : `aiu login ${provider ?? '<provider>'}`;
+    deps.err(`No accounts yet. Add one with: ${login}`);
+    return 1;
+  }
+  if (!auto && !label) return pickAndSwitch(deps, state, reauthorize);
+  const targets: string[] = [];
+  if (auto) {
+    const advice = recommend(usages, deps.now()).providers;
+    for (const service of new Set(usages.map((usage) => usage.account.provider))) {
+      const entry = advice.find((item) => item.provider === service);
+      if (entry?.accountId) targets.push(entry.accountId);
+      else deps.out(`${service}: skipped (${!entry || entry.noData ? 'no usage data' : 'limits exhausted'})`);
+    }
+    if (!targets.length) {
+      deps.err('No usable recommendation. No accounts changed.');
+      return 1;
+    }
+  } else {
+    targets.push(`${provider}/${label}`);
+  }
+
+  let failed = false;
+  let switched = false;
+  for (const id of targets) {
+    try {
+      const result = await selectAccount(deps, state, { action: 'switch', id }, !auto && deps.interactive, reauthorize);
+      if (result === 'switched') switched = true;
+      if (result === 'unapplied') failed = true;
+    } catch (error) {
+      deps.err(`${id}: ${error instanceof Error ? error.message : 'Switch failed'}`);
+      failed = true;
+    }
+  }
+  if (switched) deps.out(SESSION_NOTICE);
+  return failed ? 1 : 0;
+}

@@ -1,0 +1,270 @@
+import { stripVTControlCharacters } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import { EXAMPLES } from '../scripts/readme-examples.ts';
+import { pickAccount } from '../src/picker.ts';
+import { renderOverview } from '../src/render.ts';
+import { terminal } from './helpers/terminal.ts';
+import { usageBuilders } from './helpers/usage.ts';
+
+const now = new Date('2026-11-18T22:00:00Z');
+const { ok, failed, session, week } = usageBuilders(now);
+const accounts = [
+  ok('claude', 'personal', [session(100, 1), week(65, 24)]),
+  ok('chatgpt', 'pro', [week(23, 12)]),
+  ok('grok', 'main', [week(60, 10)]),
+  ok('claude', 'work', [session(12, 3), week(30, 48)]),
+];
+
+describe('interactive account picker', () => {
+  it.each(EXAMPLES.filter((example) => !example.interactive))('matches the normal overview for $file apart from the cursor and controls', async (example) => {
+    const tty = terminal();
+    const activeIds = new Set(example.activeIds);
+    const options = { ...tty.streams, tools: example.tools };
+    const picking = pickAccount(example.usages, activeIds, now, 'truecolor', options);
+    const text = tty.screen().split('\n').slice(0, -2).join('\n').replace(/^❯/m, ' ');
+    tty.input.write('\x03');
+    await picking;
+    expect(text).toBe(renderOverview(example.usages, now, { activeIds, tools: example.tools, color: 'none' }));
+  });
+
+  it('uses the first inactive recommendation in CLI order and shows active accounts independently', async () => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(['claude/personal', 'chatgpt/pro']), now, 'truecolor', tty.streams);
+    const frame = tty.output.read().toString();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/work' });
+    expect(frame).toContain('\x1b[48;2;');
+    const text = stripVTControlCharacters(frame);
+    expect(text).toMatch(/Use now.*Accounts.*Claude.*ChatGPT.*Grok/s);
+    expect(text).toMatch(/✓ ‖ personal +█████ 100 % +███████░░░ +65 %/);
+    expect(text).toMatch(/❯   ★ work +█░░░░ +12 % +███░░░░░░░ +30 %/);
+    expect(text).toMatch(/✓ ★ pro +— +██░░░░░░░░ +23 %/);
+    expect(text).toContain('↑↓ Move  Enter Switch  R Reauthorize  Q Quit  Esc Cancel');
+  });
+
+  it('skips an already active recommendation and wraps the arrow keys across groups', async () => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(['claude/work']), now, 'none', tty.streams);
+    const initial = tty.screen();
+    tty.input.write('\x1b[B\x1b[B\x1b[A\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'grok/main' });
+    expect(initial).toContain('❯   ★ pro');
+    expect(tty.screen()).toContain('❯   ‖ personal');
+  });
+
+  it('shows when all recommendations are active and still allows manual selection', async () => {
+    const tty = terminal();
+    const active = new Set(['claude/work', 'chatgpt/pro', 'grok/main']);
+    const picking = pickAccount(accounts, active, now, 'basic', tty.streams);
+    tty.input.write('\x1b[A\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/personal' });
+    const text = tty.screen();
+    expect(text).toContain('All recommendations already active');
+    expect(text).toContain('✓ Already active  R Reauthorize');
+  });
+
+  it('requires a deliberate choice when no account can be recommended', async () => {
+    const tty = terminal();
+    const rows = [failed('claude', 'expired', 'Login expired'), ok('claude', 'blocked', [week(100, 10)])];
+    const picking = pickAccount(rows, new Set(), now, 'none', tty.streams);
+    const initial = tty.screen();
+    tty.input.write('rR\r\x1b[B\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/blocked' });
+    expect(initial).toContain('No recommendation');
+    expect(initial).toContain('↑↓ Move  Q Quit  Esc Cancel');
+    expect(initial).not.toMatch(/Enter|R Reauthorize/);
+    const text = tty.screen();
+    expect(text).toContain('No recommendation');
+    expect(text).toMatch(/! expired +Login expired/);
+    expect(text).toContain('❯ ✗ blocked');
+  });
+
+  it('navigates the sorted rows including errors and identical labels across providers', async () => {
+    const tty = terminal();
+    const rows = [
+      failed('grok', 'main', 'Login expired'),
+      ok('claude', 'main', [week(10, 4)]),
+      ok('grok', 'later', [week(10, 6)]),
+      ok('grok', 'first', [week(15, 2)]),
+    ];
+    const picking = pickAccount(rows, new Set(), now, 'none', tty.streams);
+    const first = tty.screen();
+    tty.input.write('\x1b[B\x1b[B\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'grok/main' });
+    expect(first).toContain('❯ ★ first');
+    expect(tty.screen()).toContain('❯ ! main');
+  });
+
+  it.each(['r', 'R'])('reauthorizes only the selected account with %s', async (key) => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(['claude/personal']), now, 'none', tty.streams);
+    tty.input.write('\x1b[A' + key);
+    expect(await picking).toEqual({ action: 'reauthorize', id: 'claude/personal' });
+    expect(tty.input.isRaw).toBe(false);
+    expect(tty.input.listenerCount('data')).toBe(0);
+  });
+
+  it('resumes on an expired account after the rows move and offers to reauthorize before switching', async () => {
+    const tty = terminal();
+    const rows = [...accounts, { ...failed('claude', 'old', 'Login expired'), loginRequired: true as const }];
+    const picking = pickAccount(rows, new Set(['claude/old']), now, 'none', {
+      ...tty.streams,
+      selectedId: 'claude/old',
+      notice: 'Try\x1b[31m again\x1b[0m\n\x07',
+    });
+    const frame = tty.output.read().toString();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/old' });
+    expect(frame).not.toContain('\x1b[31m');
+    expect(frame).not.toContain('\x07');
+    const text = stripVTControlCharacters(frame);
+    expect(text).toContain('❯ ✓ ! old');
+    expect(text).toContain('Try again\n  ↑↓ Move  Enter Reauthorize & switch  R Reauthorize');
+  });
+
+  it('offers the native Grok login and ignores R on a CLI-only account', async () => {
+    const tty = terminal();
+    const rows = [{ ...failed('grok', 'cli', 'Login expired'), loginRequired: true as const }, ...accounts];
+    const picking = pickAccount(rows, new Set(), now, 'none', {
+      ...tty.streams,
+      selectedId: 'grok/cli',
+      manualLogins: new Map([['grok/cli', 'grok login']]),
+    });
+    const frame = tty.screen();
+    tty.input.write('Rr\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'grok/cli' });
+    expect(frame).toContain('Login required  Run grok login');
+    expect(frame).not.toMatch(/Reauthorize|Enter Switch/);
+  });
+
+  it('keeps long manual login commands inside the account row on narrow screens', async () => {
+    const tty = terminal();
+    tty.output.columns = 46;
+    tty.output.rows = 10;
+    const label = 'long-account-name@example.com';
+    const id = `grok/${label}`;
+    const hint = `aiu login grok --name ${label}`;
+    const row = { ...failed('grok', label, 'Login expired'), loginRequired: true as const, hint };
+    const picking = pickAccount([row], new Set(), now, 'none', {
+      ...tty.streams, selectedId: id, manualLogins: new Map([[id, hint]]),
+    });
+    const frame = tty.screen();
+    tty.input.write('rq');
+    expect(await picking).toBeNull();
+    expect(frame).toContain('See row');
+    expect(frame.split('\n').every((line) => line.length < 46)).toBe(true);
+    expect(frame.split('\n').length).toBeLessThanOrEqual(10);
+  });
+
+  it('can reopen on the same terminal with a long notice and two lines of contextual actions', async () => {
+    const tty = terminal();
+    const first = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    tty.input.write('R');
+    const choice = await first;
+    tty.screen();
+    tty.output.columns = 38;
+    tty.output.rows = 8;
+    const rows = [{ ...failed('claude', 'work', 'Login expired'), loginRequired: true as const }];
+    const resumed = pickAccount(rows, new Set(), now, 'none', {
+      ...tty.streams,
+      selectedId: choice?.id,
+      notice: 'Login failed. ' + 'x'.repeat(100),
+    });
+    const frame = tty.screen();
+    tty.input.write('q');
+    expect(await resumed).toBeNull();
+    expect(frame).toContain('❯ ! work');
+    expect(frame).toContain('…\n  ↑↓ Move  Enter Reauthorize & switch\n  R Reauthorize  Q Quit  Esc Cancel');
+    expect(frame.split('\n').length).toBeLessThanOrEqual(8);
+    expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
+  });
+
+  it('falls back to the recommendation when the previous selection is gone and clears feedback on movement', async () => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', {
+      ...tty.streams,
+      selectedId: 'claude/removed',
+      notice: 'Refreshed',
+    });
+    const initial = tty.screen();
+    tty.input.write('\x1b[Br');
+    expect(await picking).toEqual({ action: 'reauthorize', id: 'chatgpt/pro' });
+    expect(initial).toContain('❯ ★ work');
+    expect(initial).toContain('Refreshed');
+    expect(tty.screen()).not.toContain('Refreshed');
+  });
+
+  it.each(['q', 'Q', '\x1b', '\x03'])('cancels on %j and restores the terminal', async (key) => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    expect(tty.input.isRaw).toBe(true);
+    tty.input.write(key);
+    expect(await picking).toBeNull();
+    expect(tty.input.isRaw).toBe(false);
+    expect(tty.input.isPaused()).toBe(true);
+    expect(tty.input.listenerCount('data')).toBe(0);
+    expect(tty.output.listenerCount('resize')).toBe(0);
+    expect(tty.output.read().toString()).toContain('\x1b[?25h\x1b[?1049l');
+  });
+
+  it('restores a previously flowing terminal on EOF', async () => {
+    const tty = terminal();
+    tty.input.resume();
+    tty.input.isRaw = true;
+    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    tty.input.end();
+    expect(await picking).toBeNull();
+    expect(tty.input.isRaw).toBe(true);
+    expect(tty.input.isPaused()).toBe(false);
+  });
+
+  it('keeps the selection visible on resize and ignores Enter while the list is hidden', async () => {
+    const tty = terminal();
+    const rows = Array.from({ length: 20 }, (_, i) => ok('claude', `account-${i}`, [week(10, 20 - i)]));
+    const picking = pickAccount(rows, new Set(), now, 'none', tty.streams);
+    tty.screen();
+    tty.output.columns = 20;
+    tty.output.emit('resize');
+    tty.input.write('r\r');
+    const narrow = tty.screen();
+    tty.output.columns = 50;
+    tty.output.rows = 8;
+    tty.output.emit('resize');
+    const resized = tty.screen();
+    tty.input.write('\x1b[B\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/account-18' });
+    expect(narrow).toContain('Enlarge terminal');
+    expect(resized).toContain('❯ ★ account-19');
+    expect(resized).toContain('Enter Switch\n  R Reauthorize');
+    expect(resized.split('\n').length).toBeLessThanOrEqual(8);
+    expect(resized.split('\n').every((line) => line.length < 50)).toBe(true);
+  });
+
+  it('scrolls between the advice and tools on a short terminal without selecting a heading', async () => {
+    const tty = terminal();
+    tty.output.rows = 12;
+    tty.output.columns = 80;
+    const tools = [{ id: 'claude' as const, installed: '2.1.330', latest: null, updateAvailable: false }];
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, tools });
+    tty.screen();
+    tty.input.write('\x1b[A');
+    tty.screen();
+    tty.input.write('\x1b[A');
+    const last = tty.screen();
+    tty.input.write('\x1b[B');
+    const first = tty.screen();
+    tty.input.write('\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/personal' });
+    expect(last).toContain('❯ ★ main');
+    expect(last).toContain('Tools');
+    expect(first).toContain('Use now');
+    expect(first).toContain('❯ ‖ personal');
+  });
+
+  it('refuses redirected input before changing terminal mode', async () => {
+    const tty = terminal();
+    tty.input.isTTY = false;
+    await expect(pickAccount(accounts, new Set(), now, 'none', tty.streams)).rejects.toThrow('requires a terminal');
+    expect(tty.output.read()).toBeNull();
+  });
+});

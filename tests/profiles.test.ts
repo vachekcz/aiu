@@ -1,0 +1,148 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { activeAccounts, findProfile, grokHomes, nativeProfiles, type ProfileDeps } from '../src/profiles.ts';
+import { HOME_VARIABLE } from '../src/shell.ts';
+import type { Account } from '../src/types.ts';
+
+const work: Account = { provider: 'claude', label: 'work', identity: 'Work@example.com' };
+let dir: string;
+let profiles: ProfileDeps;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'aiu-profiles-'));
+  vi.stubEnv('HOME', dir);
+  vi.stubEnv('AI_USAGE_CONFIG_DIR', dir);
+  vi.stubEnv('GROK_CLI_CHAT_PROXY_BASE_URL', undefined);
+  for (const variable of Object.values(HOME_VARIABLE)) {
+    vi.stubEnv(variable, undefined);
+    vi.stubEnv(`AIU_BASE_${variable}`, undefined);
+  }
+  profiles = { email: vi.fn(async () => null), login: vi.fn(async () => {}) };
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe('active CLI identities', () => {
+  it('uses the current profile, matches by identity and ignores a different unavailable tool', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/user/current');
+    profiles.email = vi.fn(async (provider, home) => {
+      if (provider === 'chatgpt') throw new Error('missing');
+      return home === '/user/current' ? 'work@example.com' : null;
+    });
+    const accounts: Account[] = [work, { ...work, provider: 'chatgpt' }, { ...work, label: 'other', identity: 'other@example.com' }];
+    expect(await activeAccounts(accounts, profiles)).toEqual(new Set(['claude/work']));
+    expect(profiles.email).toHaveBeenCalledTimes(2);
+  });
+
+  it('neither marks nor switches ambiguous subscriptions', async () => {
+    profiles.email = async () => 'work@example.com';
+    const accounts = [work, { ...work, label: 'team' }];
+    expect(await activeAccounts(accounts, profiles)).toEqual(new Set());
+    await expect(findProfile(work, accounts, profiles, true, vi.fn())).rejects.toThrow('share that e-mail');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+});
+
+describe('profile selection', () => {
+  it('restores a custom starting profile before considering the default', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/other');
+    vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', '/original');
+    profiles.email = async () => 'work@example.com';
+    expect(await findProfile(work, [work], profiles, false, vi.fn())).toBe('/original');
+  });
+
+  it('can return to an unset profile variable', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/other');
+    profiles.email = async (_, path) => path ? null : 'work@example.com';
+    expect(await findProfile(work, [work], profiles, false, vi.fn())).toBeUndefined();
+  });
+
+  it('uses matching metadata only after checking the actual Claude CLI identity', async () => {
+    const first = join(dir, '.claude-profiles', 'secondary');
+    const second = join(dir, '.claude-quotabar-local');
+    for (const home of [first, second]) {
+      await mkdir(home, { recursive: true });
+      await writeFile(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: work.identity } }));
+    }
+    profiles.email = async (_, path) => path === second ? 'work@example.com' : 'different@example.com';
+    expect(await findProfile(work, [work], profiles, false, vi.fn())).toBe(second);
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it('never initiates login unless explicitly allowed', async () => {
+    await expect(findProfile(work, [work], profiles, false, vi.fn())).rejects.toThrow('aiu switch claude/work');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it('creates an independent Codex home using the keyring and verifies it after native login', async () => {
+    const account: Account = { ...work, provider: 'chatgpt' };
+    const home = join(dir, 'profiles', 'chatgpt', 'work');
+    profiles.login = vi.fn(async () => {
+      expect(await readFile(join(home, 'config.toml'), 'utf8')).toContain('cli_auth_credentials_store = "keyring"');
+      profiles.email = async (_, path) => path === home ? 'work@example.com' : null;
+    });
+    expect(await findProfile(account, [account], profiles, true, vi.fn())).toBe(home);
+    expect(profiles.login).toHaveBeenCalledWith('chatgpt', home, 'work@example.com');
+    expect(await findProfile(account, [account], profiles, false, vi.fn())).toBe(home);
+    expect(profiles.login).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a wrong native login without returning a directory', async () => {
+    profiles.email = async () => 'other@example.com';
+    await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('unchanged');
+    expect(profiles.login).toHaveBeenCalledOnce();
+  });
+
+  it('does not replace another signed-in CLI account when a label is reused', async () => {
+    await mkdir(join(dir, 'profiles', 'claude', 'work'), { recursive: true });
+    profiles.email = async () => 'previous@example.com';
+    await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('different account');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsafe labels, redirected directories and unidentifiable cookies', async () => {
+    const bad = { ...work, label: '../escape' };
+    await expect(findProfile(bad, [bad], profiles, true, vi.fn())).rejects.toThrow('Invalid profile label');
+    const root = join(dir, 'profiles', 'claude');
+    await mkdir(root, { recursive: true });
+    await symlink(dir, join(root, 'work'));
+    await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('Invalid CLI profile');
+    const cookie: Account = { provider: 'grok', label: 'cookie' };
+    await expect(findProfile(cookie, [cookie], profiles, true, vi.fn())).rejects.toThrow('No verifiable e-mail');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it('keeps the active Grok home first, honours a custom base and leaves both login files untouched', async () => {
+    const home = join(dir, 'profiles', 'grok', 'work@example.com');
+    const base = join(dir, 'original');
+    await mkdir(home, { recursive: true });
+    await mkdir(base);
+    vi.stubEnv('GROK_HOME', base);
+    expect(await grokHomes()).toEqual([base, home]);
+    vi.stubEnv('AIU_BASE_GROK_HOME', base);
+    vi.stubEnv('GROK_HOME', home);
+    expect(await grokHomes()).toEqual([home, base]);
+    const file = join(base, 'auth.json');
+    const data = JSON.stringify({ 'https://auth.x.ai::local': { key: 'dummy', email: 'base@example.com' } });
+    await writeFile(file, data);
+    const account: Account = { provider: 'grok', label: 'base@example.com' };
+    expect(await findProfile(account, [account], nativeProfiles, false, vi.fn())).toBe(base);
+    expect(await readFile(file, 'utf8')).toBe(data);
+  });
+
+  it('only loads the current Grok account with a custom billing proxy', async () => {
+    vi.stubEnv('GROK_CLI_CHAT_PROXY_BASE_URL', 'https://proxy.example.com/');
+    vi.stubEnv('GROK_HOME', dir);
+    vi.stubEnv('AIU_BASE_GROK_HOME', '/elsewhere');
+    expect(await grokHomes()).toEqual([dir]);
+    const account: Account = { provider: 'grok', label: 'other@example.com' };
+    await expect(findProfile(account, [account], profiles, true, vi.fn())).rejects.toThrow('Unset GROK_CLI_CHAT_PROXY');
+    expect(profiles.email).not.toHaveBeenCalled();
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+});

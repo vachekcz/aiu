@@ -1,0 +1,131 @@
+import { emitKeypressEvents, type Key } from 'node:readline';
+import { PassThrough } from 'node:stream';
+import type { ReadStream, WriteStream } from 'node:tty';
+import { stripVTControlCharacters } from 'node:util';
+import { layoutOverview, renderPickerLine, type ColorMode } from './render.ts';
+import type { ToolStatus } from './tools.ts';
+import { accountId, needsLogin, type AccountUsage } from './types.ts';
+
+const OPEN = '\x1b[?1049h\x1b[?25l';
+const CLOSE = '\x1b[0m\x1b[?25h\x1b[?1049l';
+const MOVE = '  ↑↓ Move';
+const QUIT = '  Q Quit  Esc Cancel';
+const RENEW_AND_SWITCH = '  Enter Reauthorize & switch';
+
+interface PickerOptions {
+  input?: ReadStream;
+  output?: WriteStream;
+  tools?: ToolStatus[];
+  selectedId?: string;
+  notice?: string;
+  manualLogins?: ReadonlyMap<string, string>;
+}
+
+export interface PickerAction {
+  action: 'switch' | 'reauthorize';
+  id: string;
+}
+
+function controls(usage: AccountUsage | undefined, active: boolean, manualLogin: string | undefined, width: number): string[] {
+  if (!usage) return [MOVE + QUIT];
+  const login = manualLogin ? '  Login required' : RENEW_AND_SWITCH;
+  const left = MOVE + (needsLogin(usage) ? login : active ? '  ✓ Already active' : '  Enter Switch');
+  let renew = '  R Reauthorize';
+  if (manualLogin) {
+    const hint = `  Run ${manualLogin.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ')}`;
+    renew = needsLogin(usage) ? (hint.length + QUIT.length <= width ? hint : '  See row') : '';
+  }
+  const right = renew + QUIT;
+  return left.length + right.length <= width ? [left + right] : [left, right];
+}
+
+/** Resume after reauthorization, otherwise preselect a recommendation or wait for an arrow key. */
+export async function pickAccount(
+  usages: AccountUsage[],
+  activeIds: ReadonlySet<string>,
+  now: Date,
+  color: ColorMode,
+  { input = process.stdin, output = process.stdout, tools, selectedId, notice, manualLogins }: PickerOptions = {},
+): Promise<PickerAction | null> {
+  const { lines, recommended } = layoutOverview(usages, now, { activeIds, tools });
+  const choices = lines.flatMap(({ id }) => id ? [id] : []);
+  if (choices.length === 0) return null;
+  if (!input.isTTY || !output.isTTY) throw new Error('Interactive switching requires a terminal. Use aiu switch <provider>/<label>.');
+
+  const byId = new Map(usages.map((usage) => [accountId(usage.account), usage]));
+  const next = choices.findIndex((id) => recommended.has(id) && !activeIds.has(id));
+  const initial = next >= 0 ? next : choices.findIndex((id) => recommended.has(id));
+  const status = initial < 0 ? 'No recommendation. Use ↑↓ to pick.' : next < 0 ? 'All recommendations already active.' : '';
+  let selected = choices.findIndex((id) => id === selectedId);
+  if (selected < 0) selected = initial;
+  let message = stripVTControlCharacters(notice ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim();
+  const small = () => (output.columns || 80) <= MOVE.length + RENEW_AND_SWITCH.length || (output.rows || 24) < 8;
+  let start = 0;
+  const draw = () => {
+    if (small()) {
+      output.write('\x1b[HEnlarge terminal or press Esc\x1b[J');
+      return;
+    }
+    const width = (output.columns || 80) - 1;
+    const id = choices[selected];
+    const feedback = message.length > width ? message.slice(0, width - 1) + '…' : message || status;
+    const footer = [feedback, ...controls(byId.get(id), activeIds.has(id), manualLogins?.get(id), width)];
+    const height = (output.rows || 24) - footer.length;
+    const body: string[] = [];
+    let focus = 0;
+    let end = 0;
+    for (const line of lines) {
+      const focused = !!line.id && line.id === id;
+      if (focused) focus = body.length;
+      body.push(...renderPickerLine(line, color, width, focused));
+      if (focused) end = body.length;
+    }
+    // At the ends, bring the advice or the tools back into view. Always keep the cursor visible.
+    if (selected === 0) start = 0;
+    else if (selected === choices.length - 1) start = focus - 2;
+    start = Math.max(0, Math.min(start, body.length - height));
+    start = Math.min(focus, Math.max(start, end - height));
+    const visible = [...body.slice(start, start + height), ...footer];
+    output.write(`\x1b[H\x1b[2K${visible.join('\n\x1b[2K')}\x1b[J`);
+  };
+  const { promise, resolve } = Promise.withResolvers<PickerAction | null>();
+  const cancel = () => resolve(null);
+  const handleKey = (_text: string, key: Key) => {
+    const plain = !key.ctrl && !key.meta;
+    if (key.name === 'escape' || (plain && key.name === 'q') || (key.ctrl && (key.name === 'c' || key.name === 'd'))) return cancel();
+    if (small()) return;
+    const id = choices[selected];
+    if (id && (key.name === 'return' || key.name === 'enter')) return resolve({ action: 'switch', id });
+    if (id && plain && key.name === 'r' && !manualLogins?.has(id)) return resolve({ action: 'reauthorize', id });
+    if (key.name === 'up') selected = selected <= 0 ? choices.length - 1 : selected - 1;
+    else if (key.name === 'down') selected = (selected + 1) % choices.length;
+    else return;
+    message = '';
+    draw();
+  };
+
+  const raw = input.isRaw;
+  const flowing = input.readableFlowing;
+  // Keep readline's key decoder off stdin so a subsequent CLI login gets the terminal back intact.
+  const keys = new PassThrough();
+  try {
+    emitKeypressEvents(keys);
+    keys.on('keypress', handleKey).once('end', cancel);
+    input.setRawMode(true);
+    input.pipe(keys);
+    output.on('resize', draw);
+    process.once('SIGINT', cancel).once('SIGTERM', cancel);
+    output.write(OPEN);
+    draw();
+    return await promise;
+  } finally {
+    process.off('SIGINT', cancel).off('SIGTERM', cancel);
+    output.off('resize', draw);
+    input.unpipe(keys);
+    keys.destroy();
+    if (flowing) input.resume();
+    else input.pause();
+    input.setRawMode(raw);
+    output.write(CLOSE);
+  }
+}

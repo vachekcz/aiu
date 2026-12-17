@@ -1,13 +1,16 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
-import { accountId, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
+import { accountId, AuthExpiredError, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
 import { fakeToolDeps, latestVersions, type FakeToolState } from './helpers/tools.ts';
+import { usageBuilders } from './helpers/usage.ts';
 
 const NOW = new Date('2026-11-18T22:00:00Z');
+
+const { session } = usageBuilders(NOW);
 
 let dir: string;
 let accounts: Account[];
@@ -62,11 +65,14 @@ function deps(): Partial<CliDeps> {
     err: (text) => (stderr += `${text}\n`),
     now: () => NOW,
     color: 'none',
+    interactive: false,
     lock: async (name, fn) => {
       locks.push(name);
       return fn();
     },
     tools: toolDeps(),
+    profiles: { email: async () => null, login: async () => { throw new Error('Unexpected login'); } },
+    grokHomes: async () => [dir],
     grokCli: async () => null,
   };
 }
@@ -171,6 +177,7 @@ describe('aiu: Grok CLI usage', () => {
     expect(JSON.parse(stdout).accounts[0]).toMatchObject({
       id: 'grok/ja@pvachek.cz',
       provider: 'grok',
+      active: true,
       plan: 'SuperGrok',
       status: 'ok',
     });
@@ -503,14 +510,334 @@ describe('aiu accounts / remove', () => {
 });
 
 describe('help and unknown input', () => {
-  it('prints usage for --help', async () => {
-    expect(await main(['--help'], deps())).toBe(0);
+  it.each(['-h', '--help'])('explains the picker, shell integration and scripted output with %s', async (flag) => {
+    const pick = vi.fn<CliDeps['pick']>();
+    expect(await main([flag], { ...deps(), interactive: true, pick })).toBe(0);
     expect(stdout).toContain('Usage:');
+    expect(stdout).toContain('aiu -p, aiu --print');
+    expect(stdout).toContain('aiu --json');
+    expect(stdout).toContain('eval "$(aiu shell)"');
+    expect(stdout).toMatch(/Enter +Switch profiles/);
+    expect(stdout).toMatch(/R +Renew .* without switching/);
+    expect(stdout).toContain('aiu switch [provider] --auto');
+    expect(pick).not.toHaveBeenCalled();
+    expect(toolCommands).toEqual([]);
   });
 
   it('exits 2 for an unknown command or option', async () => {
     expect(await main(['frobnicate'], deps())).toBe(2);
     expect(await main(['--bogus'], deps())).toBe(2);
     expect(stderr).toContain('Usage:');
+  });
+});
+
+describe('aiu switch', () => {
+  let apply: ReturnType<typeof vi.fn<CliDeps['apply']>>;
+  let pick: ReturnType<typeof vi.fn<CliDeps['pick']>>;
+  let options: Partial<CliDeps>;
+
+  beforeEach(async () => {
+    vi.stubEnv('HOME', dir);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
+    vi.stubEnv('CODEX_HOME', undefined);
+    vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', undefined);
+    vi.stubEnv('AIU_BASE_CODEX_HOME', undefined);
+    accounts = [
+      { provider: 'claude', label: 'main', identity: 'me@example.com' },
+      { provider: 'claude', label: 'other', identity: 'other@example.com' },
+      { provider: 'chatgpt', label: 'pro', identity: 'pro@example.com' },
+    ];
+    for (const account of accounts) credentials.set(accountId(account), { token: account.label });
+    const provider: Provider<unknown> = {
+      ...fakeProvider,
+      fetchUsage: async (value) => ({ limits: [session((value as { token: string }).token === 'main' ? 100 : 15, 2)] }),
+    } as Provider<unknown>;
+    const other = join(dir, 'profiles', 'claude', 'other');
+    const pro = join(dir, 'profiles', 'chatgpt', 'pro');
+    await Promise.all([other, pro].map((path) => mkdir(path, { recursive: true })));
+    apply = vi.fn<CliDeps['apply']>(() => true);
+    pick = vi.fn<CliDeps['pick']>(async () => null);
+    options = {
+      ...deps(),
+      interactive: true,
+      providers: { claude: provider, chatgpt: { ...provider, id: 'chatgpt' } },
+      profiles: {
+        email: async (service, home) => {
+          if (service === 'claude') return home === other ? 'other@example.com' : 'me@example.com';
+          return home === pro ? 'pro@example.com' : null;
+        },
+        login: vi.fn(async () => { throw new Error('Unexpected login'); }),
+      },
+      pick,
+      apply,
+    };
+  });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([undefined, 'switch'])('passes active identities and only applies the selected profile (args: %s)', async (command) => {
+    pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
+    toolVersions.claude = '2.1.330 (Claude Code)';
+    expect(await main(command ? [command] : [], options)).toBe(0);
+    expect(pick).toHaveBeenCalledWith(expect.any(Array), new Set(['claude/main']), NOW, 'none', expect.objectContaining({
+      tools: [expect.objectContaining({ id: 'claude', installed: '2.1.330' })],
+    }));
+    expect(apply).toHaveBeenCalledExactlyOnceWith('claude', join(dir, 'profiles', 'claude', 'other'), expect.any(Function));
+    expect(stdout).toContain('claude/main → claude/other');
+    expect(stdout).toContain('5h 85% left');
+    expect(stdout).toContain('new CLI session');
+    expect(toolCommands.filter((command) => command.includes('--version'))).toHaveLength(3);
+  });
+
+  it.each(['--print', '-p'])('prints a static overview with %s even in a terminal', async (flag) => {
+    expect(await main([flag], options)).toBe(0);
+    expect(stdout).toMatch(/Use now.*Accounts.*Claude.*ChatGPT/s);
+    expect(stdout).not.toContain('❯');
+    expect(pick).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('stays non-interactive when piped, or when there are no accounts', async () => {
+    expect(await main([], { ...options, interactive: false })).toBe(0);
+    expect(stdout).toContain('Accounts');
+    accounts = [];
+    expect(await main([], options)).toBe(0);
+    expect(stdout).toContain('No accounts yet');
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it('reauthorizes only the selected account and resumes on it with fresh limits', async () => {
+    const id = 'claude/main';
+    pick.mockResolvedValueOnce({ action: 'reauthorize', id });
+    const provider = options.providers!.claude!;
+    provider.login = async () => ({ identity: 'Me@Example.com', credentials: { token: 'new' } });
+    const save = vi.spyOn(options, 'saveCredentials');
+    const upsert = vi.spyOn(options, 'upsertAccount');
+    expect(await main([], options)).toBe(0);
+    expect(save).toHaveBeenCalledExactlyOnceWith(id, { token: 'new' });
+    expect(upsert).not.toHaveBeenCalled();
+    expect(locks.filter((name) => name === 'claude__main')).toHaveLength(2);
+    expect(locks.filter((name) => name === 'claude__other')).toHaveLength(1);
+    expect(pick.mock.calls[0]![0][0]).toMatchObject({ limits: [{ percent: 100 }] });
+    const [rows, active, , , context] = pick.mock.calls[1]!;
+    expect(rows[0]).toMatchObject({ account: accounts[0], status: 'ok', limits: [{ percent: 15 }] });
+    expect(active).toEqual(new Set([id]));
+    expect(context).toMatchObject({ selectedId: id, notice: expect.stringContaining('Limits updated') });
+    expect(apply).not.toHaveBeenCalled();
+    expect(options.profiles!.login).not.toHaveBeenCalled();
+  });
+
+  it('reauthorizes an expired login before switching and reports the new limits', async () => {
+    const id = 'claude/other';
+    const provider = options.providers!.claude!;
+    provider.needsRefresh = (value) => (value as { token: string }).token === 'other';
+    provider.refresh = async () => { throw new AuthExpiredError(); };
+    provider.login = async () => ({ identity: 'other@example.com', credentials: { token: 'new' } });
+    pick.mockResolvedValueOnce({ action: 'switch', id });
+    expect(await main([], options)).toBe(0);
+    expect(pick.mock.calls[0]![0][1]).toMatchObject({ status: 'error', loginRequired: true });
+    expect(credentials.get(id)).toEqual({ token: 'new' });
+    expect(apply).toHaveBeenCalledExactlyOnceWith('claude', join(dir, 'profiles', 'claude', 'other'), expect.any(Function));
+    expect(stdout).toContain('5h 85% left');
+  });
+
+  it('repairs missing usage credentials even for the active CLI profile', async () => {
+    const id = 'claude/main';
+    credentials.delete(id);
+    pick.mockResolvedValueOnce({ action: 'switch', id });
+    expect(await main(['switch', 'claude'], options)).toBe(0);
+    expect(credentials.get(id)).toEqual({ token: 'new' });
+    expect(stdout).toContain('already active');
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it.each(['wrong account', 'missing e-mail', 'cancelled', 'failed usage check', 'removed', 'save failed'])(
+    'keeps the selected row and never switches on %s', async (reason) => {
+      const id = 'claude/other';
+      const provider = options.providers!.claude!;
+      provider.needsRefresh = () => true;
+      provider.refresh = async () => { throw new AuthExpiredError(); };
+      provider.login = async () => {
+        if (reason === 'cancelled') throw new Error('confidential response');
+        if (reason === 'removed') accounts = accounts.filter((account) => accountId(account) !== id);
+        const identity = reason === 'wrong account' ? 'me@example.com' : reason === 'missing e-mail' ? undefined : 'other@example.com';
+        return { identity, credentials: { token: 'new' } };
+      };
+      if (reason === 'failed usage check') provider.fetchUsage = async () => { throw new Error('confidential response'); };
+      if (reason === 'save failed') options.saveCredentials = async () => { throw new Error('Keychain unavailable'); };
+      pick.mockResolvedValueOnce({ action: 'switch', id });
+      expect(await main([], options)).toBe(0);
+      expect(credentials.get(id)).toEqual({ token: 'other' });
+      expect(credentials.get('claude/main')).toEqual({ token: 'main' });
+      const context = pick.mock.calls[1]![4]!;
+      expect(context.selectedId).toBe(id);
+      expect(context.notice).toBeTruthy();
+      expect(context.notice).not.toContain('confidential response');
+      expect(options.profiles!.login).not.toHaveBeenCalled();
+      expect(apply).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves ambiguous e-mail matches for explicit manual login', async () => {
+    const id = 'claude/main';
+    accounts.push({ provider: 'claude', label: 'team', identity: 'Me@Example.com' });
+    credentials.delete(id);
+    const login = vi.spyOn(options.providers!.claude!, 'login');
+    pick.mockResolvedValueOnce({ action: 'switch', id });
+    expect(await main([], options)).toBe(0);
+    expect(pick.mock.calls[0]![4]!.manualLogins?.get(id)).toBe('aiu login claude --name main');
+    expect(login).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different subscription even with a matching e-mail', async () => {
+    const provider = options.providers!.chatgpt!;
+    provider.login = async () => ({ identity: 'pro@example.com', credentials: { token: 'new' } });
+    provider.sameSubscription = () => false;
+    pick.mockResolvedValueOnce({ action: 'reauthorize', id: 'chatgpt/pro' });
+    expect(await main([], options)).toBe(0);
+    expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });
+    expect(pick.mock.calls[1]![4]!.notice).toContain('Different subscription');
+  });
+
+  it('does not prompt for a usage login on exhausted limits or network errors', async () => {
+    const provider = options.providers!.claude!;
+    const login = vi.spyOn(provider, 'login');
+    expect(await main(['switch', 'claude/main'], options)).toBe(0);
+    provider.fetchUsage = async () => { throw new Error('Offline'); };
+    pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
+    expect(await main([], options)).toBe(0);
+    expect(login).not.toHaveBeenCalled();
+    expect(apply).toHaveBeenCalledOnce();
+  });
+
+  it('does not prompt for an expired login in a script or with --auto', async () => {
+    credentials.delete('claude/other');
+    const login = vi.spyOn(options.providers!.claude!, 'login');
+    expect(await main(['switch', 'claude/other'], { ...options, interactive: false })).toBe(1);
+    expect(await main(['switch', 'claude', '--auto'], options)).toBe(1);
+    expect(login).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('offers the correct manual command for each Grok source without touching the CLI login', async () => {
+    accounts = [{ provider: 'grok', label: 'web' }];
+    options.providers!.grok = { ...fakeProvider, id: 'grok', reportsIdentity: false };
+    const account: Account = { provider: 'grok', label: 'cli@example.com', identity: 'cli@example.com' };
+    options.grokCli = async () => ({ account, status: 'error', message: 'Login expired', loginRequired: true });
+    pick.mockResolvedValueOnce({ action: 'switch', id: accountId(account) });
+    expect(await main([], options)).toBe(0);
+    expect(pick.mock.calls[0]![4]!.manualLogins).toEqual(new Map([
+      ['grok/web', 'aiu login grok --name web'], ['grok/cli@example.com', 'grok login'],
+    ]));
+    expect(pick.mock.calls[1]![4]!.notice).toContain('grok login');
+    expect(options.profiles!.login).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('resumes on the same row if a separate CLI login is cancelled', async () => {
+    options.profiles!.email = async () => null;
+    options.profiles!.login = async () => { throw new Error('CLI login cancelled'); };
+    pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
+    expect(await main([], options)).toBe(0);
+    expect(pick.mock.calls[1]![4]).toMatchObject({ selectedId: 'claude/other', notice: 'CLI login cancelled' });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('filters before querying limits and cancels without changing the environment', async () => {
+    expect(await main(['switch', 'codex'], options)).toBe(0);
+    expect(locks).toEqual(['chatgpt__pro']);
+    expect(toolCommands).toEqual(['codex --version @3000']);
+    expect(pick.mock.calls[0]![0].map((usage) => usage.account.label)).toEqual(['pro']);
+    expect(apply).not.toHaveBeenCalled();
+    expect(stdout).toBe('');
+  });
+
+  it.each(['chatgpt/pro', 'codex/pro'])('switches directly to %s without asking for input', async (id) => {
+    expect(await main(['switch', id], { ...options, interactive: false })).toBe(0);
+    expect(apply).toHaveBeenCalledWith('chatgpt', join(dir, 'profiles', 'chatgpt', 'pro'), expect.any(Function));
+    expect(pick).not.toHaveBeenCalled();
+    expect(toolCommands).toEqual([]);
+  });
+
+  it('shows the same verified active accounts in JSON without making changes', async () => {
+    expect(await main(['--json'], options)).toBe(0);
+    expect(JSON.parse(stdout).accounts.map((row: { active: boolean }) => row.active)).toEqual([true, false, false]);
+    expect(pick).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the account is already active or was not found', async () => {
+    expect(await main(['switch', 'claude/main'], options)).toBe(0);
+    expect(stdout).toContain('already active');
+    expect(await main(['switch', 'claude/wrong'], options)).toBe(1);
+    expect(stderr).toContain('No such account');
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('switches all recommended accounts with --auto and no interactive input', async () => {
+    expect(await main(['switch', '--auto'], { ...options, interactive: false })).toBe(0);
+    expect(apply.mock.calls.map(([provider]) => provider)).toEqual(['claude', 'chatgpt']);
+    expect(toolCommands).toEqual([]);
+    expect(pick).not.toHaveBeenCalled();
+    expect(options.profiles!.login).not.toHaveBeenCalled();
+  });
+
+  it('switches back to the original Grok login and marks only the first home active', async () => {
+    vi.stubEnv('GROK_HOME', '/current');
+    vi.stubEnv('AIU_BASE_GROK_HOME', '/original');
+    vi.stubEnv('GROK_CLI_CHAT_PROXY_BASE_URL', undefined);
+    options.grokHomes = async () => ['/current', '/original'];
+    options.grokCli = async (home) => {
+      const email = home === '/current' ? 'one@example.com' : 'two@example.com';
+      return { account: { provider: 'grok', label: email, identity: email }, status: 'ok', limits: [] };
+    };
+    options.profiles!.email = async (_, home) => home === '/original' ? 'two@example.com' : null;
+    pick.mockResolvedValueOnce({ action: 'switch', id: 'grok/two@example.com' });
+    expect(await main(['switch', 'grok'], options)).toBe(0);
+    expect(pick.mock.calls[0]![1]).toEqual(new Set(['grok/one@example.com']));
+    expect(apply).toHaveBeenCalledWith('grok', '/original', expect.any(Function));
+  });
+
+  it('continues past an unverified profile in automatic mode without opening a browser', async () => {
+    const profiles = options.profiles!;
+    const original = profiles.email;
+    profiles.email = async (provider, home) => provider === 'claude' ? null : original(provider, home);
+    expect(await main(['switch', '--auto'], options)).toBe(1);
+    expect(apply.mock.calls.map(([provider]) => provider)).toEqual(['chatgpt']);
+    expect(stderr).toContain('aiu switch claude/other');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it('never applies an unverified login', async () => {
+    options.profiles!.email = async () => null;
+    options.profiles!.login = vi.fn(async () => {});
+    expect(await main(['switch', 'claude/other'], options)).toBe(1);
+    expect(stderr).toContain('unchanged');
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('reports a skipped service and refuses an empty auto selection', async () => {
+    accounts = accounts.slice(0, 1);
+    expect(await main(['switch', '--auto'], options)).toBe(1);
+    expect(stdout).toContain('claude: skipped (limits exhausted)');
+    expect(stderr).toContain('No usable recommendation');
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('does not claim success when the shell integration is absent', async () => {
+    apply.mockReturnValueOnce(false);
+    expect(await main(['switch', 'codex/pro'], options)).toBe(1);
+    expect(stdout).toContain('current shell has not changed');
+  });
+
+  it('rejects invalid options and redirected input before querying any accounts', async () => {
+    for (const argv of [
+      ['--print', '--json'], ['switch', '-p'], ['--name', 'work'], ['update', '--print'],
+      ['switch'], ['switch', 'nope'], ['switch', 'codex/'], ['switch', 'claude/main/extra'],
+      ['switch', '--auto', 'claude/main'], ['switch', '--json'], ['remove', 'claude/main', '--auto'],
+    ]) expect(await main(argv, { ...options, interactive: false })).toBe(2);
+    expect(locks).toEqual([]);
+    expect(apply).not.toHaveBeenCalled();
   });
 });

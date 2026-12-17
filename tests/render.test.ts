@@ -71,6 +71,12 @@ describe('colorMode', () => {
 });
 
 describe('renderJson', () => {
+  it('distinguishes CLI activity from the usage recommendation, even on a failed account', () => {
+    const data = JSON.parse(renderJson(usages, now, [], new Set(['grok/main'])));
+    expect(data.accounts).toMatchObject([{ id: 'claude/personal', active: false }, { id: 'grok/main', active: true }]);
+    expect(data.recommendation.providers[0].accountId).toBe('claude/personal');
+  });
+
   it('serialises accounts with ids, limits and errors', () => {
     expect(JSON.parse(renderJson(usages, now))).toEqual({
       generatedAt: now.toISOString(),
@@ -135,6 +141,34 @@ describe('renderOverview', () => {
   const YELLOW = '\x1b[33m';
   const DIM = '\x1b[2m';
 
+  it('shows active and recommended independently while keeping provider headers and labels aligned', () => {
+    const rows = [
+      claude('main', [session(100, 2), week(30, 12)]),
+      claude('spare', [week(40, 48)]),
+      chatgpt('main', [week(25, 30)]),
+      ...usages.slice(1),
+    ];
+    const activeIds = new Set(['claude/main', 'chatgpt/main', 'grok/main']);
+    const output = renderOverview(rows, now, { color: 'none', activeIds });
+    expect(output).toContain('      Claude');
+    expect(output).toContain('  ✓ ‖ main');
+    expect(output).toContain('    ★ spare');
+    expect(output).toContain('  ✓ ★ main');
+    expect(output).toContain('      Grok\n  ✓ ! main');
+    const colored = renderOverview(rows, now, { color: 'basic', activeIds });
+    expect(colored).toContain('\x1b[32m✓\x1b[0m \x1b[33m★\x1b[0m');
+  });
+
+  it('keeps the active marker when usage is exhausted or unavailable and scopes it by provider', () => {
+    const rows = [claude('main', [week(100, 24)]), chatgpt('empty', []), ...usages.slice(1)];
+    const activeIds = new Set(['claude/main', 'chatgpt/empty']);
+    const output = renderOverview(rows, now, { color: 'none', activeIds });
+    expect(output).toContain('  ✓ ✗ main');
+    expect(output).toContain('  ✓   empty');
+    expect(output).toContain('    ! main');
+    expect(output).not.toContain('✓ ! main');
+  });
+
   it('names the account to use now, then lists accounts by weekly reset with shared columns', () => {
     const output = plain([
       claude('dotidot', [session(3, 4.5), week(9, 163), fable(0, 163)]),
@@ -144,12 +178,12 @@ describe('renderOverview', () => {
     ]);
     expect(output.split('\n')).toEqual([
       'Use now  which account to work on right now',
-      '  ▶ Claude   use pvachek — 22 % lapses in 22h 15m · 5h 80 % free',
+      '  ★ Claude   use pvachek — 22 % lapses in 22h 15m · 5h 80 % free',
       '  ✗ ChatGPT  nothing usable — back in 1d 0h on ja',
       '',
-      'Accounts  burn top to bottom: earliest weekly reset first',
+      'Accounts  ✓ active  ★ recommended  ·  earliest weekly reset first',
       '    Claude   5h           Week              Fable        Resets in  Burn',
-      '  ▶ pvachek  █░░░░  20 %  ████████░░  78 %  ✗ used       22h 15m     22 %',
+      '  ★ pvachek  █░░░░  20 %  ████████░░  78 %  ✗ used       22h 15m     22 %',
       '    info     ░░░░░   0 %  ████████░░  79 %  ✗ used       4d 0h       21 %',
       '    dotidot  ░░░░░   3 %  █░░░░░░░░░   9 %    0 %        6d 19h      91 %  Fable first',
       '',
@@ -164,10 +198,10 @@ describe('renderOverview', () => {
       claude('later', [session(0, null), week(79, 96), fable(100, 96)]),
     ]);
     const lines = output.split('\n');
-    expect(lines[1]).toBe('  ▶ Claude  use later — 21 % lapses in 4d 0h · 5h 100 % free · back to soon in 2h 30m');
+    expect(lines[1]).toBe('  ★ Claude  use later — 21 % lapses in 4d 0h · 5h 100 % free · back to soon in 2h 30m');
     expect(lines[5]).toMatch(/^ {2}‖ soon +█████ 100 %/);
     expect(lines[5]).toContain('5h back in 2h 30m');
-    expect(lines[6]).toMatch(/^ {2}▶ later/);
+    expect(lines[6]).toMatch(/^ {2}★ later/);
   });
 
   it('marks an account with under 10 % of its 5h window left as waiting', () => {
@@ -221,7 +255,7 @@ describe('renderOverview', () => {
     const pro5h: Limit = { label: 'GPT-6 Pro 5h', kind: 'model', percent: 100, resetsAt: at(2), severity: 'critical' };
     const pro: Limit = { label: 'GPT-6 Pro Week', kind: 'model', percent: 40, resetsAt: at(120), severity: 'normal' };
     const output = plain([chatgpt('pro', [week(40, 120, 'Week'), pro5h, pro, astra('blocked', 5)]), claude('max', [week(10, 50), fable(100, 50)])]);
-    expect(output).toMatch(/▶ pro .*✗ 2h 0m +✗ 5h 0m +5d 0h/);
+    expect(output).toMatch(/★ pro .*✗ 2h 0m +✗ 5h 0m +5d 0h/);
     expect(output).toMatch(/max .*✗ used/);
     const unknown = plain([chatgpt('x', [week(40, 120, 'Week'), { ...astra('blocked', 0), resetsAt: null }])]);
     expect(unknown).toMatch(/x .*✗ unknown/);
@@ -231,7 +265,7 @@ describe('renderOverview', () => {
     const noPercent: Limit = { ...week(0, 5), percent: null, detail: 'n/a' };
     const lines = plain([claude('known', [week(10, 50)]), claude('no-percent', [noPercent])]).split('\n');
     expect(lines[1]).toContain('use no-percent');
-    expect(lines[5]).toMatch(/^ {2}▶ no-percent/);
+    expect(lines[5]).toMatch(/^ {2}★ no-percent/);
     expect(lines[6]).toMatch(/known/);
   });
 
@@ -252,7 +286,7 @@ describe('renderOverview', () => {
     ]);
     const lines = output.split('\n');
     expect(lines).toContain('  ✗ Grok    no data: every account failed');
-    expect(lines.findIndex((line) => line.includes('empty'))).toBeGreaterThan(lines.findIndex((line) => line.includes('▶ ok')));
+    expect(lines.findIndex((line) => line.includes('empty'))).toBeGreaterThan(lines.findIndex((line) => line.includes('★ ok')));
     expect(output).toContain('! broken  login expired — run: aiu login claude --name broken');
     expect(output).toMatch(/ {2}empty {3}no limits reported/);
     expect(output).toContain('    Grok\n  ! main    cookie expired — run: aiu login grok --name main');
@@ -291,7 +325,7 @@ describe('renderOverview', () => {
     expect(TRUECOLOR_PALETTE.yellow).toBe('#f2a03d');
     expect(output).toContain('\x1b[38;2;242;97;97m██████████ 100 %');
     expect(output).toContain('\x1b[38;2;95;207;138m█░░░░░░░░░  10 %');
-    expect(output).toContain('\x1b[1m\x1b[38;2;95;207;138m▶');
+    expect(output).toContain('\x1b[38;2;245;207;84m★');
     expect(output).not.toMatch(/\x1b\[3[1-7]m/);
   });
 });

@@ -47,8 +47,14 @@ const TYPICAL: Example = {
   ],
 };
 
+const TOOLS: ToolStatus[] = [
+  { id: 'claude', installed: '2.1.330', latest: '2.1.341', updateAvailable: true },
+  { id: 'codex', installed: '0.171.0', latest: '0.173.0', updateAvailable: true },
+  { id: 'grok', installed: '1.0.89', latest: '1.0.89', updateAvailable: false },
+];
+
 export const EXAMPLES: Example[] = [
-  { ...TYPICAL, file: 'picker.svg', interactive: true },
+  { ...TYPICAL, file: 'picker.svg', interactive: true, tools: TOOLS },
   TYPICAL,
   {
     file: 'session-full.svg',
@@ -106,11 +112,7 @@ export const EXAMPLES: Example[] = [
       ok('claude', 'me@example.com', [session(20, SESSION), week(78, SOON), fable(100, SOON)]),
       ok('chatgpt', 'pro@example.com', [chatgptWeek(35, CHATGPT), astra(20, CHATGPT)]),
     ],
-    tools: [
-      { id: 'claude', installed: '2.1.330', latest: '2.1.341', updateAvailable: true },
-      { id: 'codex', installed: '0.171.0', latest: '0.173.0', updateAvailable: true },
-      { id: 'grok', installed: '1.0.89', latest: '1.0.89', updateAvailable: false },
-    ],
+    tools: TOOLS,
   },
 ];
 
@@ -129,6 +131,12 @@ interface Run {
   bold: boolean;
 }
 
+interface Highlight {
+  column: number;
+  length: number;
+  color: string;
+}
+
 const hex = (value: string) => Number(value).toString(16).padStart(2, '0');
 
 /**
@@ -137,31 +145,49 @@ const hex = (value: string) => Number(value).toString(16).padStart(2, '0');
  */
 function runsOf(line: string) {
   const runs: Run[] = [];
+  const highlights: Highlight[] = [];
   let color = FOREGROUND;
-  let background: string | undefined;
+  let background: Highlight | undefined;
   let bold = false;
   let column = 0;
   for (const part of line.split(/(\x1b\[[\d;]+m)/)) {
     const code = part.match(/^\x1b\[([\d;]+)m$/)?.[1];
     if (code !== undefined) {
       const rgb = code.match(/^([34]8);2;(\d+);(\d+);(\d+)$/);
-      if (code === '0' || code === '22;39') [color, bold] = [FOREGROUND, false];
-      else if (code === '1') bold = true;
+      if (code === '0' || code === '22;39') {
+        [color, bold] = [FOREGROUND, false];
+        if (code === '0') background = undefined;
+      } else if (code === '1') bold = true;
       else if (rgb) {
         const value = `#${hex(rgb[2]!)}${hex(rgb[3]!)}${hex(rgb[4]!)}`;
-        if (rgb[1] === '48') background = value;
-        else color = value;
+        if (rgb[1] === '48') {
+          background = { column, length: 0, color: value };
+          highlights.push(background);
+        } else color = value;
       } else throw new Error(`unexpected escape code ${JSON.stringify(code)}: render with color 'truecolor'`);
       continue;
     }
     if (part.length === 0) continue;
     runs.push({ column, text: part, color, bold });
+    if (background) background.length += part.length;
     column += part.length;
   }
-  return { runs, background };
+  return { runs, highlights };
 }
 
 const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Each path has just one starting point. A second move leaves a dot with square line caps.
+function borderPath(text: string, left: number, top: number): string {
+  const radius = CHAR_WIDTH / 2;
+  const y = LINE_HEIGHT / 2;
+  const start = (offset: number) => `M${(left + offset).toFixed(1)} ${top + y}`;
+  if (text.startsWith('─')) return `${start(0)}h${(text.length * CHAR_WIDTH).toFixed(1)}`;
+  if (text === '│') return `M${(left + radius).toFixed(1)} ${top}v${LINE_HEIGHT}`;
+  const dx = text === '╭' || text === '╰' ? radius : -radius;
+  const direction = text === '╭' || text === '╮' ? 1 : -1;
+  return `${start(radius + dx)}q${-dx} 0 ${-dx} ${direction * radius}v${direction * (y - radius)}`;
+}
 
 /**
  * Every run gets its own x and a fixed textLength, so columns line up whatever monospace font the
@@ -173,15 +199,22 @@ export function toSvg(ansi: string): string {
   const width = Math.ceil(columns * CHAR_WIDTH + 2 * PADDING);
   const height = Math.ceil(lines.length * LINE_HEIGHT + 2 * PADDING - (LINE_HEIGHT - FONT_SIZE));
   const rows = lines.map(runsOf);
-  const highlights = rows.flatMap(({ background }, row) =>
-    background ? [`<rect y="${PADDING + row * LINE_HEIGHT - 3}" width="${width}" height="${LINE_HEIGHT}" fill="${background}"/>`] : [],
+  const highlights = rows.flatMap(({ highlights }, row) =>
+    highlights.map(({ column, length, color }) => {
+      const x = (PADDING + column * CHAR_WIDTH).toFixed(1);
+      return `<rect x="${x}" y="${PADDING + row * LINE_HEIGHT - 3}" width="${(length * CHAR_WIDTH).toFixed(1)}" height="${LINE_HEIGHT}" fill="${color}"/>`;
+    }),
   );
   // Each word is placed on its own column: renderers that collapse spaces then cannot shift the rest.
-  const texts = rows.flatMap(({ runs }, row) =>
+  const content = rows.flatMap(({ runs }, row) =>
     runs.flatMap((run) =>
-      [...run.text.matchAll(/\S+/g)].map((word) => {
+      [...run.text.matchAll(/(─+|[╭╮╰╯│])|[^\s─╭╮╰╯│]+/g)].map((word) => {
         const x = (PADDING + (run.column + word.index) * CHAR_WIDTH).toFixed(1);
-        const y = (PADDING + FONT_SIZE + row * LINE_HEIGHT - 3).toFixed(1);
+        const top = PADDING + row * LINE_HEIGHT - 3;
+        if (word[1]) {
+          return `<path d="${borderPath(word[1], Number(x), top)}" stroke="${run.color}" stroke-linecap="square" fill="none"/>`;
+        }
+        const y = (top + FONT_SIZE).toFixed(1);
         const length = (word[0].length * CHAR_WIDTH).toFixed(1);
         const weight = run.bold ? ' font-weight="700"' : '';
         return `<text x="${x}" y="${y}" textLength="${length}" lengthAdjust="spacingAndGlyphs" fill="${run.color}"${weight}>${escapeXml(word[0])}</text>`;
@@ -193,7 +226,7 @@ export function toSvg(ansi: string): string {
     `<rect width="${width}" height="${height}" rx="8" fill="#121614"/>`,
     ...highlights,
     `<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="${FONT_SIZE}">`,
-    ...texts,
+    ...content,
     '</g>',
     '</svg>',
     '',
@@ -205,6 +238,7 @@ export async function renderExample({ usages, activeIds, tools, interactive }: E
   if (!interactive) return toSvg(renderOverview(usages, NOW, { color: 'truecolor', activeIds: active, tools }));
 
   const tty = terminal();
+  tty.output.rows = 40; // Show the entire picker, including Tools and the keyboard shortcuts.
   const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools });
   tty.input.end('q');
   await picking;

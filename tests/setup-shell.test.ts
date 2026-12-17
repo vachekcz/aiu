@@ -71,6 +71,8 @@ describe('optional shell setup', () => {
     });
     expect(loadStartup()).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });
     expect(loadStartup('aiu() { :; }; ')).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });
+    const cache = shell === '/bin/bash' ? 'hash -p "$HOME/aiu" aiu' : 'hash aiu="$HOME/aiu"';
+    expect(loadStartup(`${cache}; aiu() { :; }; `)).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });
     await writeFile(join(home, 'aiu'), '#!/bin/sh\n[ "$1" = shell ] && echo loaded=yes\n', { mode: 0o700 });
     expect(loadStartup()).toMatchObject({ status: 0, stdout: 'kept yes\n', stderr: '' });
   });

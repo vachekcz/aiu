@@ -51,10 +51,10 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
     return;
   }
 
-  // A previous shell function may still exist after the executable was removed.
+  // After uninstall, the function can remain and Bash can cache the old executable path.
   const bash = basename(path) === '.bashrc';
-  const lookup = bash ? 'type -P' : 'whence -p';
-  const init = `if ${lookup} aiu >/dev/null 2>&1; then eval "$(command aiu shell)"; fi`;
+  const check = bash ? '[[ -x "$(type -P aiu)" ]]' : 'whence -p aiu >/dev/null 2>&1';
+  const init = `if ${check}; then eval "$(command aiu shell)"; fi`;
   try {
     const before = await readStartupFile(path);
     if (before && enabled(before.contents, init)) {

@@ -60,12 +60,10 @@ function detail({ week, model, id }: typeof rows[number], wide: boolean): string
   return muted((week.detail ?? '').replaceAll('Grok ', '').replaceAll(' %', '%').replace(' · ', wide ? ' · ' : ' '));
 }
 
-function render(width: number, selected: number, active: Set<string>, notice: string): string[] {
+function render(width: number, height: number, selected: number, active: Set<string>, notice: string): string[] {
   const wide = width >= 106;
   const inside = width - 4;
-  const across = (items: string[]) => items.map((item, index) =>
-    index === items.length - 1 ? item : pad(item, Math.floor(inside / items.length)),
-  ).join('');
+  const gap = height >= 24 ? [''] : [];
   const frame = (name: string, body: string[], hint = '') => {
     const edge = (text: string) => ink(text, name === 'Accounts' ? 'cyan' : 'line');
     const start = edge('╭─') + title(` ${name} `);
@@ -108,9 +106,10 @@ function render(width: number, selected: number, active: Set<string>, notice: st
     return focus ? '\x1b[48;2;22;55;71m' + pad(text, inside) + background : text;
   });
 
-  const versions = tools.map(({ id, installed, latest, updateAvailable }) =>
-    ink(id, 'text', true) + muted(` ${installed} `) + (updateAvailable ? ink(`→ ${latest}`, 'amber') : check + muted(' latest')),
-  );
+  const versions = tools.map(({ id, installed, latest, updateAvailable }) => {
+    const status = updateAvailable ? ink(`→ ${latest}`, 'amber') : check + muted(' latest');
+    return pad(ink(id, 'text', true), wide ? 14 : 11) + pad(muted(installed), wide ? 15 : 12) + status;
+  });
   const updates = tools.filter((tool) => tool.updateAvailable).length;
   const hint = ink(`${updates} updates`, 'amber') + muted(' · ') + title('aiu update');
   const legend = `${check} Active   ${star} Recommended   ${cross} Limit reached`;
@@ -120,9 +119,9 @@ function render(width: number, selected: number, active: Set<string>, notice: st
   const split = (left: string, right: string) => pad(left, width - length(right)) + right;
   return [
     split(title('▂▄▆ aiu') + muted(' / ') + ink('Overview', 'text', true) + muted(' · Demo'), legend), '',
-    ...frame('Use now', useNow), '',
-    ...frame('Accounts', [muted(header), ...accounts]), '',
-    ...frame('Tools', [across(versions)], hint), muted(notice),
+    ...frame('Use now', useNow), ...gap,
+    ...frame('Accounts', [muted(header), ...accounts]), ...gap,
+    ...frame('Tools', versions, hint), muted(notice),
     split(controls, quit),
   ];
 }
@@ -136,7 +135,7 @@ export async function runPrototype({ input, output }: { input: ReadStream; outpu
   const draw = () => {
     const width = Math.min((output.columns || 113) - 1, 112);
     const prompt = interactive ? 'Enlarge to 80×22 or press Esc' : 'Enlarge to 80 columns';
-    const frame = small() ? [prompt.slice(0, width)] : render(width, selected, active, notice);
+    const frame = small() ? [prompt.slice(0, width)] : render(width, output.rows || 24, selected, active, notice);
     const lines = colorMode(output, process.env) === 'none' ? frame.map(stripVTControlCharacters)
       : frame.map((line) => background + `\x1b[38;2;${colors.text}m` + pad(line, width) + '\x1b[0m');
     output.write(interactive ? `\x1b[H\x1b[2K${lines.join('\n\x1b[2K')}\x1b[J` : lines.join('\n') + '\n');

@@ -3,19 +3,22 @@ import { runPrototype } from '../scripts/prototype.ts';
 import { terminal } from './helpers/terminal.ts';
 
 describe('overview prototype', () => {
-  it('keeps three framed sections and tool versions visible after resizing to 80×24', async () => {
+  it('keeps each service and tool on its own row down to 80×22', async () => {
     const tty = terminal();
     const running = runPrototype(tty.streams);
     const wide = tty.screen();
     tty.output.columns = 80;
     tty.output.emit('resize');
     const compact = tty.screen();
+    tty.output.rows = 22;
+    tty.output.emit('resize');
+    const short = tty.screen();
     tty.input.write('q');
     await running;
 
-    for (const [screen, columns] of [[wide, 160], [compact, 80]] as const) {
+    for (const [screen, columns, rows] of [[wide, 160, 24], [compact, 80, 24], [short, 80, 22]] as const) {
       const lines = screen.split(/\r?\n/);
-      expect(lines.length).toBeLessThanOrEqual(24);
+      expect(lines.length).toBeLessThanOrEqual(rows);
       expect(lines.every((line) => line.length < columns)).toBe(true);
       expect(lines.filter((line) => line.includes('╭'))).toEqual([
         expect.stringContaining('Use now'), expect.stringContaining('Accounts'), expect.stringContaining('Tools'),
@@ -27,9 +30,13 @@ describe('overview prototype', () => {
         expect.stringMatching(/✗ ChatGPT +Week full +pro@example\.com +Back in 1d 0h/),
         expect.stringMatching(/★ Grok +Keep using +me@example\.com +78% left · Resets in 4d 2h/),
       ]);
-      expect(screen).toMatch(/claude.*2\.1\.330/);
-      expect(screen).toMatch(/codex.*0\.171\.0/);
-      expect(screen).toMatch(/grok.*1\.0\.89/);
+      const tools = lines.findIndex((line) => line.includes('Tools'));
+      expect(lines.slice(tools + 1, tools + 4)).toEqual([
+        expect.stringMatching(/claude +2\.1\.330 +→ 2\.1\.341/),
+        expect.stringMatching(/codex +0\.171\.0 +→ 0\.173\.0/),
+        expect.stringMatching(/grok +1\.0\.89 +✓ latest/),
+      ]);
+      expect(lines.at(-1)).toContain('Quit');
     }
   });
 

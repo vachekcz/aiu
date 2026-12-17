@@ -519,6 +519,7 @@ describe('help and unknown input', () => {
     expect(stdout).toContain('aiu -p, aiu --print');
     expect(stdout).toContain('aiu --json');
     expect(stdout).toContain('eval "$(aiu shell)"');
+    expect(stdout).toContain('npm run setup:shell');
     expect(stdout).toMatch(/Enter +Switch profiles/);
     expect(stdout).toMatch(/R +Renew .* without switching/);
     expect(stdout).toContain('aiu switch [provider] --auto');

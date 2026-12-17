@@ -14,7 +14,7 @@ import type { AccountUsage } from '../src/types.ts';
 import { terminal } from '../tests/helpers/terminal.ts';
 import { usageBuilders } from '../tests/helpers/usage.ts';
 
-const NOW = new Date('2026-11-19T19:42:00Z');
+export const NOW = new Date('2026-11-19T19:42:00Z');
 const DAY = 24;
 const { session, week, fable, astra, ok, failed } = usageBuilders(NOW);
 const chatgptWeek = (percent: number, hours: number | null) => week(percent, hours, 'Week');

@@ -89,20 +89,33 @@ export async function pickAccount(
     const visible = [...body.slice(start, start + height), ...footer];
     output.write(`\x1b[H\x1b[2K${visible.join('\n\x1b[2K')}\x1b[J`);
   };
-  const { promise, resolve } = Promise.withResolvers<PickerAction | null>();
-  const cancel = () => resolve(null);
-  const handleKey = (_text: string, key: Key) => {
-    const plain = !key.ctrl && !key.meta;
-    if (key.name === 'escape' || (plain && key.name === 'q') || (key.ctrl && (key.name === 'c' || key.name === 'd'))) return cancel();
+  return runPicker(input, output, draw, (key) => {
     if (small()) return;
     const id = choices[selected];
-    if (id && (key.name === 'return' || key.name === 'enter')) return resolve({ action: 'switch', id });
-    if (id && plain && key.name === 'r' && !manualLogins?.has(id)) return resolve({ action: 'reauthorize', id });
+    if (id && (key.name === 'return' || key.name === 'enter')) return { action: 'switch', id };
+    if (id && !key.ctrl && !key.meta && key.name === 'r' && !manualLogins?.has(id)) return { action: 'reauthorize', id };
     if (key.name === 'up') selected = selected <= 0 ? choices.length - 1 : selected - 1;
     else if (key.name === 'down') selected = (selected + 1) % choices.length;
     else return;
     message = '';
     draw();
+  });
+}
+
+/** Share raw input, cancellation and terminal cleanup between the picker and its offline prototype. */
+export async function runPicker(
+  input: ReadStream,
+  output: WriteStream,
+  draw: () => void,
+  onKey: (key: Key) => PickerAction | undefined,
+): Promise<PickerAction | null> {
+  const { promise, resolve } = Promise.withResolvers<PickerAction | null>();
+  const cancel = () => resolve(null);
+  const handleKey = (_text: string, key: Key) => {
+    const plain = !key.ctrl && !key.meta;
+    if (key.name === 'escape' || (plain && key.name === 'q') || (key.ctrl && (key.name === 'c' || key.name === 'd'))) return cancel();
+    const action = onKey(key);
+    if (action) resolve(action);
   };
 
   const raw = input.isRaw;

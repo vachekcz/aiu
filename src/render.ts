@@ -266,6 +266,13 @@ function stateOf(usage: OkUsage, now: Date): AccountState {
   };
 }
 
+/** A known deadline can rule out a switch even when another waiting limit has no reset time. */
+function waitLeavesTooLittleTime({ weekly, waitingFor }: AccountState, now: Date): boolean {
+  if (!weekly?.resetsAt) return false;
+  const lastStart = weekly.resetsAt.getTime() - MINUTE_MS;
+  return now.getTime() > lastStart || waitingFor.some((limit) => limit.resetsAt && limit.resetsAt.getTime() > lastStart);
+}
+
 // The long allowance can also be a monthly pool or a provider-specific rolling window.
 const periodLabel = (limit: Limit) => limit.label.replace(/ \(all\)$/, '') || 'Week';
 
@@ -357,7 +364,7 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
   const premiumFor = new Map<AccountState, string[]>();
   for (const model of extras.filter((key) => ok.some((state) => state.usage.limits.some((limit) => limit.kind === 'model' && modelName(limit.label) === key)))) {
     const first = burnable.find((state) => {
-      if (state.pace === 'unused' || (state.pace === 'brief' && state.session && isUsedUp(state.session))) return false;
+      if (state.session && isUsedUp(state.session) && waitLeavesTooLittleTime(state, now)) return false;
       const limits = state.usage.limits.filter((limit) => limit.kind === 'model' && modelName(limit.label) === model);
       return limits.length > 0 && !limits.some(isUsedUp);
     });
@@ -467,11 +474,9 @@ function useNowLine(
   }
   if (advice.sessionLeft !== undefined) details.push([segment(`${advice.sessionLabel ?? '5h'} ${Math.floor(advice.sessionLeft)} % free`)]);
   // Only suggest switching back when the earlier allowance has at least a minute left after the wait.
-  const waiting = recommended && burnable.find(({ weekly, waitingFor }) => {
-    if (!waitingFor.length || !weekly?.resetsAt || byDeadline(weekly, deadline(recommended)) >= 0) return false;
-    const lastStart = weekly.resetsAt.getTime() - MINUTE_MS;
-    return now.getTime() <= lastStart && waitingFor.every((limit) => !limit.resetsAt || limit.resetsAt.getTime() <= lastStart);
-  });
+  const waiting = recommended && burnable.find((state) =>
+    state.waitingFor.length && byDeadline(deadline(state), deadline(recommended)) < 0 && !waitLeavesTooLittleTime(state, now),
+  );
   if (waiting) {
     const until = latestReset(waiting.waitingFor);
     const when = until ? inTime(until, now) : 'when it frees up';

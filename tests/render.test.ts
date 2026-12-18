@@ -378,6 +378,16 @@ describe('renderOverview', () => {
     expect(output).not.toContain('needs');
   });
 
+  it.each([0, -1])('skips model tips on a blocked account whose weekly reset is due or past (%i h)', (reset) => {
+    const output = plain([
+      claude('blocked', [session(100, 1), week(66, reset), fable(10, reset)]),
+      claude('spare', [week(54, 92), fable(10, 92)]),
+    ]);
+    expect(output).toMatch(/‖ blocked .*now +34 % +5h back in 1h 0m/);
+    expect(output).not.toMatch(/blocked .*Fable first|needs|will lapse unused|back to blocked/);
+    expect(output).toMatch(/★ spare .*Fable first/);
+  });
+
   it('says when a provider reports no 5h or weekly limit', () => {
     const output = plain([claude('x', [fable(10, 10)])]);
     expect(output).toContain('✗ Claude  no 5h or weekly limit data to recommend from');

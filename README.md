@@ -150,8 +150,9 @@ which account frees up first and when, if known.
 (unknown dates come last) so less allowance goes unused. It skips accounts whose
 5h or weekly limit is used up and accounts that report neither limit. Accounts with less than 10 % of
 their 5h window left come last, because they would stop again within minutes, and accounts without a
-weekly limit come after those with one. When an account due earlier is only waiting for its 5h window,
-the line says when to switch back to it.
+weekly limit come after those with one. For an account due earlier, `Use now` suggests switching
+back when its 5h window reopens. It skips that suggestion if the wait leaves less than a minute
+before the weekly reset.
 
 `Accounts` groups accounts by service and orders them by reset time. Grok accounts
 with a monthly allowance show `Month` in place of `Week`. In `aiu -p`,
@@ -170,10 +171,13 @@ login commands too long for the frame appear below it so you can copy the entire
   limit for that column.
 - **Model columns** show individual limits. For a used-up model, `✗ used` means it resets
   with the weekly allowance. A countdown gives a separate reset time and `✗ unknown` means
-  the time is unavailable. `Fable first` marks the first account with room for Fable.
+  the time is unavailable. `Fable first` marks the first account with room for Fable. It skips
+  blocked accounts with less than a minute to use the allowance after the block ends.
 - **Burn** shows how much allowance remains for the period. The colour reflects the hourly pace
-  needed to spend it before the reset. The note shows that pace from 1.5 %/h. For Grok,
-  the note instead shows the breakdown by product.
+  needed to spend it before the reset, excluding time blocked by a full 5h window. The note shows
+  that pace from 1.5 %/h. If the 5h window reopens at or after the reset, `will lapse unused`
+  appears beside the remaining percentage. If only seconds remain, the note reads
+  `<1m to use it`. Grok can also show the breakdown by product.
 
 Terminals that report `COLORTERM=truecolor` or `24bit` use the colours shown here.
 For a light background, try `COLORTERM= aiu` to use your terminal's palette.

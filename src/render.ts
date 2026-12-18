@@ -16,6 +16,7 @@ import type { ToolStatus, UpdateOutcome } from './tools.ts';
 import { accountId, type AccountUsage, type Limit, type ProviderId, type Severity } from './types.ts';
 
 const DAY_MS = 24 * HOUR_MS;
+const MINUTE_MS = 60_000;
 const SESSION_BAR_CELLS = 5;
 const WEEK_BAR_CELLS = 10;
 // % per hour needed to use up what is left of the weekly limit before it resets.
@@ -178,15 +179,23 @@ const extraKey = (limit: Limit): string | null => {
   return limit.kind ? null : limit.label;
 };
 
-function pace(weekly: Limit, pausedUntil: Date | null, now: Date): number | null {
-  if (weekly.percent === null || !weekly.resetsAt) return null;
-  const start = pausedUntil && pausedUntil > now ? pausedUntil : now;
-  const hours = Math.max((weekly.resetsAt.getTime() - start.getTime()) / HOUR_MS, 1 / 60);
-  return Math.max(0, 100 - weekly.percent) / hours;
+type Pace = number | 'unused' | 'brief' | null;
+
+/** Only time after an exhausted session reopens counts towards spending the current allowance. */
+function pace(weekly: Limit | undefined, start: Date | null, now: Date): Pace {
+  if (!weekly?.resetsAt || weekly.resetsAt <= now || !start) return null;
+  const usableMs = weekly.resetsAt.getTime() - Math.max(start.getTime(), now.getTime());
+  if (usableMs <= 0) return 'unused';
+  if (usableMs < MINUTE_MS) return 'brief';
+  const left = percentLeft(weekly);
+  return left === undefined ? null : left / (usableMs / HOUR_MS);
 }
 
-const paceColor = (value: number | null): Style =>
-  value === null ? 'dim' : value > PACE_CRITICAL ? 'red' : value >= PACE_TIGHT ? 'yellow' : 'green';
+function paceColor(value: Pace): Style {
+  if (value === null) return 'dim';
+  if (typeof value !== 'number' || value > PACE_CRITICAL) return 'red';
+  return value >= PACE_TIGHT ? 'yellow' : 'green';
+}
 
 const percentText = (percent: number): string => `${String(Math.floor(percent)).padStart(3)} %`;
 
@@ -231,43 +240,44 @@ function extraCell(limits: Limit[], dimmed: boolean, weeklyReset: Date | null, n
 /** The weekly reset as recommend.ts orders by it: no weekly limit counts like an unknown reset, i.e. last. */
 const deadline = (state: AccountState): Pick<Limit, 'resetsAt'> => ({ resetsAt: state.weekly?.resetsAt ?? null });
 
-/** When a waiting account can be used again: the reset of its full or nearly full 5h window, or of a used-up limit of unknown kind. */
-function waitsUntil(state: AccountState): Date | null {
-  const { session, usage } = state;
-  const sessionWaits = session !== undefined && (isUsedUp(session) || isSessionLow(session));
-  return latestReset([...(sessionWaits ? [session] : []), ...unknownUsedUp(usage)]);
-}
-
 interface AccountState {
   usage: OkUsage;
   session?: Limit;
   weekly?: Limit;
   weeklyUsedUp: boolean;
-  /** 5h window used up, under SESSION_ROOM % left, or a used-up limit of unknown kind. */
-  paused: boolean;
-  /** Reset of a used-up 5h window: until then nothing of the weekly limit can be used. */
-  pausedUntil: Date | null;
+  /** Full or nearly full session and used-up limits of unknown kind that delay switching back. */
+  waitingFor: Limit[];
+  pace: Pace;
 }
 
-function stateOf(usage: OkUsage): AccountState {
+function stateOf(usage: OkUsage, now: Date): AccountState {
   const session = findKind(usage, 'session');
   const weekly = findKind(usage, 'weekly');
   const sessionUsedUp = session !== undefined && isUsedUp(session);
+  const waitingFor = unknownUsedUp(usage);
+  if (session && (sessionUsedUp || isSessionLow(session))) waitingFor.push(session);
   return {
     usage,
     ...(session ? { session } : {}),
     ...(weekly ? { weekly } : {}),
     weeklyUsedUp: weekly !== undefined && isUsedUp(weekly),
-    paused: sessionUsedUp || isSessionLow(session) || unknownUsedUp(usage).length > 0,
-    pausedUntil: sessionUsedUp ? session.resetsAt : null,
+    waitingFor,
+    pace: pace(weekly, sessionUsedUp ? session.resetsAt : now, now),
   };
+}
+
+/** A known deadline can rule out a switch even when another waiting limit has no reset time. */
+function waitLeavesTooLittleTime({ weekly, waitingFor }: AccountState, now: Date): boolean {
+  if (!weekly?.resetsAt) return false;
+  const lastStart = weekly.resetsAt.getTime() - MINUTE_MS;
+  return now.getTime() > lastStart || waitingFor.some((limit) => limit.resetsAt && limit.resetsAt.getTime() > lastStart);
 }
 
 // The long allowance can also be a monthly pool or a provider-specific rolling window.
 const periodLabel = (limit: Limit) => limit.label.replace(/ \(all\)$/, '') || 'Week';
 
 function notesFor(state: AccountState, premium: string[], now: Date): Cell[] {
-  const { session, weekly, usage } = state;
+  const { session, weekly, usage, pace } = state;
   const notes: Cell[] = [];
   if (weekly && state.weeklyUsedUp) {
     const back = freesUpAt(usage);
@@ -283,8 +293,9 @@ function notesFor(state: AccountState, premium: string[], now: Date): Cell[] {
     notes.push([segment(`${limit.label} used up`, 'yellow')]);
   }
   if (weekly && weekly.percent !== null) {
-    const value = pace(weekly, state.pausedUntil, now);
-    if (value !== null && value >= PACE_TIGHT) notes.push([segment(`needs ${value.toFixed(1)} %/h`, paceColor(value))]);
+    if (pace === 'unused') notes.unshift([segment('will lapse unused', 'red')]);
+    if (pace === 'brief') notes.unshift([segment('<1m to use it', 'red')]);
+    if (typeof pace === 'number' && pace >= PACE_TIGHT) notes.push([segment(`needs ${pace.toFixed(1)} %/h`, paceColor(pace))]);
     if (!weekly.resetsAt) notes.push([segment('reset unknown', 'dim')]);
   }
   if (weekly?.detail) notes.push([segment(weekly.detail, 'dim')]);
@@ -295,15 +306,16 @@ function notesFor(state: AccountState, premium: string[], now: Date): Cell[] {
 function stateMarker(state: AccountState, recommended: boolean): Segment {
   if (recommended) return recommendedMark;
   if (state.weeklyUsedUp) return segment('✗', 'red');
-  if (state.paused) return segment('‖', 'yellow');
+  if (state.waitingFor.length) return segment('‖', 'yellow');
   return segment(' ');
 }
 
 function dataRow(state: AccountState, extras: string[], active: Cell, recommended: boolean, premium: string[], now: Date, mixedPeriods: boolean): DataRow {
-  const { usage, session, weekly, weeklyUsedUp, pausedUntil } = state;
+  const { usage, session, weekly, weeklyUsedUp, pace } = state;
   const burn = (): Cell => {
-    if (weeklyUsedUp || !weekly || weekly.percent === null) return [segment('—', 'dim')];
-    return [segment(percentText(Math.max(0, 100 - weekly.percent)), paceColor(pace(weekly, pausedUntil, now)))];
+    const left = percentLeft(weekly);
+    if (weeklyUsedUp || left === undefined) return [segment('—', 'dim')];
+    return [segment(percentText(left), paceColor(pace))];
   };
   const resetsIn = !weekly ? '—' : weekly.resetsAt ? formatCountdown(weekly.resetsAt, now) : 'unknown';
   return {
@@ -332,7 +344,7 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
   const name = PROVIDER_NAMES[provider];
   const activeColumn = (usage: AccountUsage): Cell =>
     activeIds?.size ? [activeIds.has(accountId(usage.account)) ? activeMark : segment(' '), segment(' ')] : [];
-  const ok = usages.filter((usage): usage is OkUsage => usage.status === 'ok' && usage.limits.length > 0).map(stateOf);
+  const ok = usages.filter((usage): usage is OkUsage => usage.status === 'ok' && usage.limits.length > 0).map((usage) => stateOf(usage, now));
   const spans: SpanRow[] = usages.flatMap((usage): SpanRow[] => {
     if (usage.status === 'ok' && usage.limits.length > 0) return [];
     const id = accountId(usage.account);
@@ -352,6 +364,7 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
   const premiumFor = new Map<AccountState, string[]>();
   for (const model of extras.filter((key) => ok.some((state) => state.usage.limits.some((limit) => limit.kind === 'model' && modelName(limit.label) === key)))) {
     const first = burnable.find((state) => {
+      if (state.session && isUsedUp(state.session) && waitLeavesTooLittleTime(state, now)) return false;
       const limits = state.usage.limits.filter((limit) => limit.kind === 'model' && modelName(limit.label) === model);
       return limits.length > 0 && !limits.some(isUsedUp);
     });
@@ -456,16 +469,16 @@ function useNowLine(
   const details: Cell[] = [];
   if (advice.weeklyLeft !== undefined) {
     const left = Math.floor(advice.weeklyLeft);
-    const weekly = recommended?.weekly;
-    const style = weekly ? paceColor(pace(weekly, null, now)) : undefined;
+    const style = recommended ? paceColor(recommended.pace) : undefined;
     details.push([segment(advice.weeklyResetsAt ? `${left} % lapses ${inTime(advice.weeklyResetsAt, now)}` : `${left} % left, reset unknown`, style)]);
   }
   if (advice.sessionLeft !== undefined) details.push([segment(`${advice.sessionLabel ?? '5h'} ${Math.floor(advice.sessionLeft)} % free`)]);
-  // An account due earlier that waits for its 5h window: say when to switch back to it.
-  const recommendedIndex = recommended ? burnable.indexOf(recommended) : -1;
-  const waiting = burnable.slice(0, Math.max(0, recommendedIndex)).find((state) => state.paused && byDeadline(deadline(state), deadline(recommended!)) < 0);
+  // Only suggest switching back when the earlier allowance has at least a minute left after the wait.
+  const waiting = recommended && burnable.find((state) =>
+    state.waitingFor.length && byDeadline(deadline(state), deadline(recommended)) < 0 && !waitLeavesTooLittleTime(state, now),
+  );
   if (waiting) {
-    const until = waitsUntil(waiting);
+    const until = latestReset(waiting.waitingFor);
     const when = until ? inTime(until, now) : 'when it frees up';
     details.push([segment(`back to ${waiting.usage.account.label} ${when}`, 'yellow')]);
   }

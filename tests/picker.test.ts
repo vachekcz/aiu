@@ -465,6 +465,24 @@ describe('live refresh', () => {
     await picking;
   });
 
+  it('ignores Space for two seconds after a failed load too', async () => {
+    const tty = terminal();
+    const load = vi.fn<Load>(async () => loaded(accounts, { updatedAt: now, failure: 'Could not refresh claude/work: Timed out' }));
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    await settle();
+    tty.input.write(' ');
+    await vi.advanceTimersByTimeAsync(0);
+    tty.input.write(' '.repeat(20));
+    await vi.advanceTimersByTimeAsync(1_999);
+    tty.input.write(' ');
+    expect(load).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    tty.input.write(' ');
+    expect(load).toHaveBeenCalledTimes(2);
+    tty.input.write('q');
+    await picking;
+  });
+
   it('keeps the cursor on the same account when the new limits change the order', async () => {
     const tty = terminal();
     const before = [ok('claude', 'first', [week(15, 2)]), ok('claude', 'later', [week(10, 6)])];

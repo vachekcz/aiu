@@ -18,4 +18,4 @@ Tasks and bugs live in [Issues](https://github.com/vachekcz/aiu/issues). There i
 
 `docs/superpowers/` is a point-in-time record of designs and plans. It is not a backlog, and the link check skips it.
 
-`docs/examples/` holds the README output images. `npm run docs:examples` redraws them.
+`docs/examples/` holds the README output images. `pnpm run docs:examples` redraws them.

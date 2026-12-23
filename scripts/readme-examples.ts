@@ -1,7 +1,7 @@
 /**
  * Renders the picker and the static overview as terminal-style SVGs in docs/examples/,
  * so the README shows the colours GitHub strips from code blocks.
- * Run `npm run docs:examples` after changing the output; tests/readme-examples.test.ts fails while the
+ * Run `pnpm run docs:examples` after changing the output; tests/readme-examples.test.ts fails while the
  * committed SVGs are out of date.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';

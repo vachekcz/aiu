@@ -10,14 +10,17 @@ the same terminal window. It runs on macOS and uses your subscription logins.
 
 ## Quick start
 
-Install with Node.js 24.2 or later on macOS.
+Install with Node.js 24.2 or later and [pnpm](https://pnpm.io/installation) on macOS.
 
 ```bash
 git clone https://github.com/vachekcz/aiu.git
 cd aiu
-npm ci
-npm link
+pnpm install --frozen-lockfile
+pnpm add --global .
 ```
+
+If pnpm reports that its global bin directory is not in `PATH`, run `pnpm setup`, open a new
+terminal and repeat the last command.
 
 Sign in to the services you use. For Grok, `aiu` automatically includes a signed-in Grok CLI.
 
@@ -193,7 +196,7 @@ Set `NO_COLOR=1` or pipe the output to disable colours.
 
 ### What it shows in other situations
 
-The images below are the real output for made-up accounts, rendered by `npm run docs:examples`.
+The images below are the real output for made-up accounts, rendered by `pnpm run docs:examples`.
 
 **The account due first has a full 5h window.** It keeps its place in the order, marked `‖` with the
 time its window frees up. `★` moves to the next account, and `Use now` says when to switch back.
@@ -267,18 +270,18 @@ The usage endpoints are unofficial and may change without notice.
 ## Development
 
 ```bash
-npm test
-npm run typecheck
-npm run docs:links
-npm run docs:examples     # Regenerate the README images after output changes
+pnpm test
+pnpm run typecheck
+pnpm run docs:links
+pnpm run docs:examples    # Regenerate the README images after output changes
 ```
 
-`npm run docs:links` checks relative links under `docs/`. It skips `docs/superpowers/`.
-CI also runs `npm audit --omit=dev`. The pre-push hook does not, because the audit calls the npm registry.
+`pnpm run docs:links` checks relative links under `docs/`. It skips `docs/superpowers/`.
+CI also runs `pnpm audit --prod`. The pre-push hook does not, because the audit calls the npm registry.
 
-`npm ci` wires two Git hooks (`HOOK_SKIP=1` skips either):
+`pnpm install --frozen-lockfile` wires two Git hooks (`HOOK_SKIP=1` skips either):
 
 - pre-push runs the typecheck and tests before a push that changes code. CI runs the same checks on
   every PR that changes code.
-- post-merge runs `npm ci` after a `git pull` that changes `package-lock.json`, so the linked `aiu`
-  keeps working after an update.
+- post-merge runs `pnpm install --frozen-lockfile` after a `git pull` that changes `pnpm-lock.yaml`,
+  so the linked `aiu` keeps working after an update.

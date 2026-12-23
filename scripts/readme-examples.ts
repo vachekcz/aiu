@@ -239,7 +239,16 @@ export async function renderExample({ usages, activeIds, tools, interactive }: E
 
   const tty = terminal();
   tty.output.rows = 40; // Show the entire picker, including Tools and the keyboard shortcuts.
-  const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools });
+  // A picker that loaded its limits 24 s ago. It closes long before the next load is due.
+  const loadedAt = new Date(NOW.getTime() - 24_000);
+  const live = {
+    intervalMs: 60_000,
+    now: () => NOW,
+    updatedAt: loadedAt,
+    checkedAt: loadedAt,
+    load: async () => { throw new Error('The example never reloads'); },
+  };
+  const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools, live });
   tty.input.end('q');
   await picking;
   // Keep the colours, dropping the screen, cursor and line-clearing commands.

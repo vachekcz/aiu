@@ -115,6 +115,60 @@ describe('collectUsage', () => {
     expect(usage).toMatchObject({ status: 'ok', plan: 'max' });
   });
 
+  it('aborts a usage request when the caller gives up', async () => {
+    const provider = fakeProvider();
+    provider.fetchUsage = (_credentials, signal) =>
+      new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    store.set('claude/personal', { token: 'a', expiresAt: FRESH });
+    const controller = new AbortController();
+    const started = Date.now();
+
+    const pending = collectUsage([claudePersonal], deps({ claude: provider }, { timeoutMs: 5_000, signal: controller.signal }));
+    setTimeout(() => controller.abort(), 10);
+    const [usage] = await pending;
+
+    expect(usage).toMatchObject({ status: 'error' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('lets a running token refresh finish and saves the rotated token after an abort', async () => {
+    const provider = fakeProvider();
+    const controller = new AbortController();
+    const refresh = provider.refresh;
+    provider.refresh = (credentials, signal) => {
+      controller.abort();
+      return refresh(credentials, signal);
+    };
+    const fetchSignals: AbortSignal[] = [];
+    provider.fetchUsage = async (_credentials, signal) => {
+      fetchSignals.push(signal);
+      signal.throwIfAborted();
+      return { limits: [] };
+    };
+    store.set('claude/personal', { token: 'old', expiresAt: EXPIRED });
+
+    const [usage] = await collectUsage([claudePersonal], deps({ claude: provider }, { signal: controller.signal }));
+
+    expect(provider.refreshSignals[0]!.aborted).toBe(false);
+    expect(saves).toEqual(['claude/personal:refreshed-1']);
+    expect(fetchSignals).toEqual([]);
+    expect(usage).toMatchObject({ status: 'error' });
+  });
+
+  it('starts neither a token refresh nor a request once the caller has given up', async () => {
+    const provider = fakeProvider();
+    store.set('claude/personal', { token: 'old', expiresAt: EXPIRED });
+    const controller = new AbortController();
+    controller.abort();
+
+    const [usage] = await collectUsage([claudePersonal], deps({ claude: provider }, { signal: controller.signal }));
+
+    expect(provider.refreshCalls).toBe(0);
+    expect(provider.fetchTokens).toEqual([]);
+    expect(saves).toEqual([]);
+    expect(usage).toMatchObject({ status: 'error' });
+  });
+
   it('refreshes once and retries when a fresh token is rejected', async () => {
     const provider = fakeProvider({
       fetch: async (_credentials, call) => {

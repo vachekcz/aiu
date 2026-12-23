@@ -12,7 +12,8 @@ and switches CLI profiles. Each provider in `src/providers/` turns its unofficia
 usage endpoint into the normalised `Limit` from `src/types.ts`. The interactive
 picker in `src/picker.ts` and the printed table share the layout in `src/render.ts`,
 which also formats JSON. `src/switch.ts` coordinates usage reauthorization,
-profile verification in `src/profiles.ts` and shell integration in `src/shell.ts`.
+the picker's minute refresh, profile verification in `src/profiles.ts` and
+shell integration in `src/shell.ts`.
 `src/tools.ts` checks the versions of the `claude`, `codex` and `grok` CLIs and runs their own
 `update` for `aiu update`.
 
@@ -45,6 +46,10 @@ step of the hook in CI too, and the docs-only patterns of both in line.
   access token to the CLI's billing endpoint and never refreshes it or writes
   the file back: a refresh rotates the token and can sign the `grok` CLI out.
 - Write rotated tokens back to Keychain before using the response.
+- Leaving the picker aborts its usage requests, never a token refresh in
+  flight: the rotated token must still reach Keychain.
+- The picker's minute refresh asks only for the limits. It never runs the
+  `claude`, `codex` or `grok` CLIs.
 - One failing account renders as an error row; it never fails or hangs the
   whole command.
 - The renderer knows only the normalised `Limit`, never a provider's response

@@ -1009,7 +1009,9 @@ describe('aiu switch', () => {
         clock = LATER;
         const controller = new AbortController();
         controller.abort();
+        const requests = vi.spyOn(options.providers!.claude!, 'fetchUsage');
         const next = await context!.live!.load(controller.signal);
+        expect(requests).not.toHaveBeenCalled();
         expect(next.usages).toEqual(rows);
         expect(next).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
         expect(next.failure).toBeUndefined();
@@ -1028,6 +1030,26 @@ describe('aiu switch', () => {
       expect(await main([], options)).toBe(0);
       expect(pick.mock.calls[1]![4]!.live).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
       expect(pick.mock.calls[1]![4]!.notice).toContain('Limits updated');
+    });
+
+    it('counts a reauthorized row as fresh again', async () => {
+      const LATEST = new Date(LATER.getTime() + 30_000);
+      pick.mockImplementationOnce(async (_rows, _active, _now, _color, context) => {
+        const working = options.providers!.claude!.fetchUsage;
+        options.providers!.claude!.fetchUsage = async (value, signal) => {
+          if ((value as { token: string }).token === 'main') throw new Error('Offline');
+          return working(value, signal);
+        };
+        clock = LATER;
+        const next = await context!.live!.load(new AbortController().signal);
+        expect(next).toMatchObject({ updatedAt: NOW, checkedAt: LATER });
+        options.providers!.claude!.fetchUsage = working;
+        clock = LATEST;
+        return { action: 'reauthorize', id: 'claude/main' };
+      });
+      options.providers!.claude!.login = async () => ({ identity: 'me@example.com', credentials: { token: 'new' } });
+      expect(await main([], options)).toBe(0);
+      expect(pick.mock.calls[1]![4]!.live).toMatchObject({ updatedAt: LATER, checkedAt: LATER });
     });
 
     it('offers no refresh outside the picker', async () => {

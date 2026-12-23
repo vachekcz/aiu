@@ -11,7 +11,8 @@ picker to keep itself current and to say how fresh it is.
 
 ## Goals
 
-- The picker loads the limits again every 60 s, and at once on **Space**.
+- The picker loads the limits again every 60 s, and at once on **Space**. Space is ignored for 2 s
+  after a load: a held key repeats many times a second and would flood the unofficial endpoints.
 - The top border of the first panel shows how old the data is and when the next load comes.
 - A load that fails for an account keeps that account's last good data.
 

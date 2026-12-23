@@ -13,6 +13,8 @@ const QUIT = '  Q Quit  Esc Cancel';
 const RENEW_AND_SWITCH = '  Enter Reauthorize & switch';
 const REFRESH = '  Space Refresh';
 const TICK_MS = 1_000;
+/** A held Space repeats many times a second. Limits this fresh would not differ, so spare the services. */
+const MIN_RELOAD_GAP_MS = 2_000;
 
 /** What a load returns: the rows to show and how fresh they are. */
 export interface PickerData {
@@ -128,7 +130,7 @@ export async function pickAccount(
   let painted: string[] = [];
   /**
    * A key or a resize repaints the screen. The timer and a finished load rewrite only the lines that
-   * changed, so the countdown leaves the rest of the screen, and a text selection on it, alone.
+   * changed, so the countdown does not redraw the whole screen every second.
    */
   const draw = (changedOnly = false) => {
     if (small()) {
@@ -200,7 +202,10 @@ export async function pickAccount(
 
   return runPicker(input, output, draw, (key) => {
     if (small()) return;
-    if (live && key.name === 'space' && !key.ctrl && !key.meta) return refresh();
+    if (live && key.name === 'space' && !key.ctrl && !key.meta) {
+      if (live.now().getTime() - data.checkedAt.getTime() >= MIN_RELOAD_GAP_MS) refresh();
+      return;
+    }
     const id = view.choices[selected];
     if (id && (key.name === 'return' || key.name === 'enter')) return { action: 'switch', id };
     if (id && !key.ctrl && !key.meta && key.name === 'r' && !data.manualLogins?.has(id)) return { action: 'reauthorize', id };

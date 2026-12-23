@@ -33,14 +33,15 @@ aiu                        # Open the interactive overview
 | ↑ / ↓ | Move between accounts, including expired logins. |
 | Enter | Switch to the selected CLI profile. Renew an expired usage login first when supported. |
 | R | Renew the selected usage login and update its limits without switching profiles. |
-| Space | Load the limits again now. |
+| Space | Load the limits again now. Ignored for two seconds after a load. |
 | Q / Esc / Ctrl+C | Leave the picker without switching. |
 
 The picker loads the limits again every minute. Its top border shows how old they are and when the
 next load is due: `Updated 24s ago · refresh in 36s`. When a load fails for an account, that account
 keeps its last limits and the border reads `Refresh failed · data 3m 12s old · retry in 48s`; an
 expired login replaces the row, as it does at start. A load reads the usage endpoints and sends
-nothing to a model. The active marks and the tool versions are checked once, when `aiu` starts.
+nothing to a model. The Claude and Codex active marks and the tool versions are checked once,
+when `aiu` starts.
 
 **Just want the table?** Run `aiu -p` or `aiu --print`. For scripts, use `aiu --json`.
 Plain `aiu` also prints once and exits when input or output is redirected. Run `aiu --help`

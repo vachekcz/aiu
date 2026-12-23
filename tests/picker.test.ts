@@ -378,6 +378,8 @@ describe('live refresh', () => {
   });
   const withWork = (percent: number) => accounts.map((row) => (row.account.label === 'work' ? ok('claude', 'work', [session(12, 3), week(percent, 48)]) : row));
   const top = (frame: string) => frame.split('\n')[0];
+  /** Space is ignored right after a load, so let that gap pass before pressing it. */
+  const settle = () => vi.advanceTimersByTimeAsync(2_000);
 
   beforeEach(() => {
     vi.useFakeTimers({ now });
@@ -429,10 +431,34 @@ describe('live refresh', () => {
     const pending = Promise.withResolvers<PickerData>();
     const load = vi.fn<Load>(() => pending.promise);
     const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    await settle();
     tty.input.write('  ');
     expect(load).toHaveBeenCalledOnce();
     pending.resolve(loaded(accounts));
+    await settle();
+    tty.input.write(' ');
+    expect(load).toHaveBeenCalledTimes(2);
+    tty.input.write('q');
+    await picking;
+  });
+
+  it('ignores Space for two seconds after a load, so a held key does not flood the services', async () => {
+    const tty = terminal();
+    const load = vi.fn<Load>(async () => loaded(accounts));
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    tty.input.write(' ');
+    await vi.advanceTimersByTimeAsync(1_999);
+    tty.input.write(' ');
+    expect(load).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    tty.input.write(' ');
+    expect(load).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(0);
+    tty.input.write(' '.repeat(20));
+    await vi.advanceTimersByTimeAsync(1_999);
+    tty.input.write(' ');
+    expect(load).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
     tty.input.write(' ');
     expect(load).toHaveBeenCalledTimes(2);
     tty.input.write('q');
@@ -446,6 +472,7 @@ describe('live refresh', () => {
     const load = vi.fn<Load>(async () => loaded(after));
     const picking = pickAccount(before, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
     const initial = tty.screen();
+    await settle();
     tty.input.write(' ');
     await vi.advanceTimersByTimeAsync(0);
     tty.output.emit('resize');
@@ -461,6 +488,7 @@ describe('live refresh', () => {
     const load = vi.fn<Load>(async () => loaded(accounts.filter((row) => row.account.label !== 'personal')));
     const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/personal', live: liveWith(load) });
     const initial = tty.screen();
+    await settle();
     tty.input.write(' ');
     await vi.advanceTimersByTimeAsync(0);
     tty.input.write('\r');
@@ -473,6 +501,7 @@ describe('live refresh', () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded([]));
     const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    await settle();
     tty.input.write(' ');
     await vi.advanceTimersByTimeAsync(0);
     tty.screen();
@@ -554,6 +583,7 @@ describe('live refresh', () => {
     const pending = Promise.withResolvers<PickerData>();
     const load = vi.fn<Load>(() => pending.promise);
     const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    await settle();
     tty.input.write(' ');
     const signal = load.mock.calls[0]![0];
     expect(signal.aborted).toBe(false);
@@ -612,6 +642,7 @@ describe('live refresh', () => {
     const load = vi.fn<Load>(() => new Promise(() => undefined));
     const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
     const frame = tty.screen();
+    await settle();
     tty.input.write(' q');
     await picking;
     expect(frame).toContain('  ↑↓ Move  Enter Switch\n  R Reauthorize  Q Quit  Esc Cancel');

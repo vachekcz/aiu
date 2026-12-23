@@ -44,9 +44,10 @@ fi
 # code push still caches.
 #
 # Steps run package scripts with `node --run`, not `pnpm run`: pnpm installs
-# first when node_modules is out of step with package.json. That would rewrite
-# pnpm-lock.yaml in the working tree while the push goes out with the old one,
-# and CI would then fail on its frozen install.
+# first when node_modules is out of step with package.json, and that install
+# can rewrite pnpm-lock.yaml in the working tree. A check must not change the
+# tree. A lockfile that lags package.json still passes here; CI's frozen
+# install catches it.
 hook_step "Doc links" -- node --run docs:links
 
 # Docs-only push: the link check above is the whole subset. Same patterns as

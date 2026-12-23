@@ -11,7 +11,7 @@ describe('README examples', () => {
     expect(svg).toContain('<rect x="23.8" y="32" width="31.2" height="19" fill="#1d3b43"/>');
   });
 
-  it.each(EXAMPLES.map((example) => [example.file, example] as const))('docs/examples/%s matches the current output (run npm run docs:examples)', async (file, example) => {
+  it.each(EXAMPLES.map((example) => [example.file, example] as const))('docs/examples/%s matches the current output (run pnpm run docs:examples)', async (file, example) => {
     expect(await renderExample(example)).toBe(readFileSync(join(EXAMPLES_DIR, file), 'utf8'));
   });
 });

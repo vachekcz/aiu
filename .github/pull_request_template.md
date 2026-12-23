@@ -8,7 +8,7 @@
 
 ## Ověření
 
-<!-- Actual commands and results (npm test, npm run typecheck, a real `aiu` run), and anything unverified. -->
+<!-- Actual commands and results (pnpm test, pnpm run typecheck, a real `aiu` run), and anything unverified. -->
 
 ## Dopad
 

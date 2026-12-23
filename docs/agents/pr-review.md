@@ -18,12 +18,12 @@ as usual, and the review does not wait for it.
 
 - The work is done, the PR is open as a **draft** (`gh pr create --draft`) and
   the checks pass on its head: the `CI Passed` check of
-  `.github/workflows/ci.yml` (doc links, typecheck, `npm audit --omit=dev`,
-  and `npm test` on macOS), which runs on draft PRs too. Fix failures first. A draft cannot be merged, so nobody
+  `.github/workflows/ci.yml` (doc links, typecheck, `pnpm audit --prod`,
+  and `pnpm test` on macOS), which runs on draft PRs too. Fix failures first. A draft cannot be merged, so nobody
   merges the PR before its findings are in. A PR that is already ready goes
   back with `gh pr ready --undo N` for the review.
 - Skip it only when the diff has nothing in [Scope](#scope), or is a
-  dependency bump that changes only `package.json` and `package-lock.json`.
+  dependency bump that changes only `package.json` and `pnpm-lock.yaml`.
   Write `Review PR: přeskočeno, <důvod>` in the PR body and mark the PR ready.
 
 ## Scope
@@ -32,7 +32,7 @@ Everything the diff touches that falls under this list, plus what those
 changes claim:
 
 - code and tests: `src/`, `tests/`, `scripts/`, `package.json`,
-  `package-lock.json`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`,
+  `pnpm-lock.yaml`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`,
   `.nvmrc`, `.github/`, `.githooks/`, `.claude/settings.json`
 - prose: `docs/**`, `AGENTS.md`, `README.md`
 - user-visible text: CLI output and error messages in `src/cli.ts` and
@@ -116,7 +116,7 @@ fixing anything:
   uncommitted changes.
 - **Jak ověřeno:** each command it ran with the line of output its result
   rests on, then what it could not verify and why. Reading files is not a
-  check. Commands that read the working tree (`npm test`, `npm run typecheck`)
+  check. Commands that read the working tree (`pnpm test`, `pnpm run typecheck`)
   count only when `git rev-parse HEAD` equals the SHA and
   `git status --porcelain` is empty; otherwise they go under Neověřeno.
   `gh` and `git` commands that name the SHA count regardless.

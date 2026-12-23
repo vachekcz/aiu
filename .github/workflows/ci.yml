@@ -123,9 +123,8 @@ jobs:
         run: pnpm test
 
   # Fast, and not part of the docs-only skip: a Markdown change must still be
-  # checked. Same command as `pnpm run docs:links` and the pre-push step. Called
-  # with node, so the job needs neither pnpm nor an install: `pnpm run` installs
-  # missing dependencies before it runs a script.
+  # checked. `node --run` runs the package script without pnpm, so the job needs
+  # neither pnpm nor an install. The pre-push hook runs the same step.
   docs:
     name: Doc links
     runs-on: ubuntu-latest
@@ -140,7 +139,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Doc links
-        run: node scripts/check-doc-links.cjs --exclude docs/superpowers
+        run: node --run docs:links
 
   # The single check branch protection requires. On a docs-only PR the
   # typecheck and test legs are skipped and that skip is allowed. Doc links

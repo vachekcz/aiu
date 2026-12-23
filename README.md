@@ -10,7 +10,7 @@ the same terminal window. It runs on macOS and uses your subscription logins.
 
 ## Quick start
 
-Install with Node.js 24.2 or later and [pnpm](https://pnpm.io/installation) on macOS.
+Install with Node.js 24.2 or later and [pnpm](https://pnpm.io/installation) 10 or later on macOS.
 
 ```bash
 git clone https://github.com/vachekcz/aiu.git
@@ -19,8 +19,9 @@ pnpm install --frozen-lockfile
 pnpm add --global .
 ```
 
-If pnpm reports that its global bin directory is not in `PATH`, run `pnpm setup`, open a new
-terminal and repeat the last command.
+If pnpm reports that its global bin directory is not in `PATH`, run `pnpm setup` and the `source`
+command it prints (or open a new terminal and `cd` back into the clone), then run
+`pnpm add --global .` again.
 
 Sign in to the services you use. For Grok, `aiu` automatically includes a signed-in Grok CLI.
 

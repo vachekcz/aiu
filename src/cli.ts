@@ -173,7 +173,9 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
     if (!row || manualLogins.has(accountId(row.account))) continue;
     manualLogins.set(accountId(row.account), row.status === 'error' && row.hint ? row.hint : 'grok login');
   }
-  return { usages, activeIds, tools, manualLogins };
+  const at = deps.now();
+  const fetchedAt = new Map(usages.map((usage) => [accountId(usage.account), at]));
+  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at };
 }
 
 async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {

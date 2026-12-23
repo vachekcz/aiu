@@ -22,6 +22,41 @@ export interface UsageState {
   activeIds: ReadonlySet<string>;
   tools: ToolStatus[];
   manualLogins: ReadonlyMap<string, string>;
+  /** When each row was fetched. A refresh that fails for a row leaves its older time. */
+  fetchedAt: ReadonlyMap<string, Date>;
+  /** When the limits were last requested, successfully or not. */
+  checkedAt: Date;
+}
+
+/** When the oldest row on screen was fetched; the time of the last request when there is no row. */
+export function oldestFetch({ fetchedAt, checkedAt }: UsageState): Date {
+  const times = [...fetchedAt.values()];
+  return times.length ? times.reduce((oldest, at) => (at < oldest ? at : oldest)) : checkedAt;
+}
+
+/**
+ * The state after a refresh. New rows win, except that a row with limits survives an error that does not
+ * ask for a login: a network blip neither wipes the numbers nor reshuffles the recommendation.
+ * The tools were only checked by the first load, so they stay.
+ */
+export function mergeRefresh(previous: UsageState, fresh: UsageState): { state: UsageState; failure?: string } {
+  const before = new Map(previous.usages.map((usage) => [accountId(usage.account), usage]));
+  const failures: string[] = [];
+  const fetchedAt = new Map<string, Date>();
+  const usages = fresh.usages.map((usage) => {
+    const id = accountId(usage.account);
+    const old = before.get(id);
+    if (usage.status === 'error' && !usage.loginRequired && old?.status === 'ok') {
+      failures.push(`${id}: ${usage.message}`);
+      fetchedAt.set(id, previous.fetchedAt.get(id) ?? previous.checkedAt);
+      return old;
+    }
+    fetchedAt.set(id, fresh.fetchedAt.get(id) ?? fresh.checkedAt);
+    return usage;
+  });
+  const [first] = failures;
+  const failure = failures.length > 1 ? `Could not refresh ${failures.length} accounts. ${first}` : first && `Could not refresh ${first}`;
+  return { state: { ...fresh, usages, tools: previous.tools, fetchedAt }, ...(failure ? { failure } : {}) };
 }
 
 function remaining(usage: AccountUsage): string {
@@ -54,6 +89,7 @@ async function selectAccount(
     if (!allowLogin) throw new Error(`Login required. Run in a terminal: aiu switch ${id}`);
     const { usage: updated, cancelled } = await reauthorize(account);
     state.usages = usages.map((row) => row === target ? updated : row);
+    state.fetchedAt = new Map(state.fetchedAt).set(id, deps.now());
     if (cancelled) throw new Error('Usage login saved. Action cancelled before switching profiles.');
     target = updated;
     if (action === 'reauthorize') return 'renewed';

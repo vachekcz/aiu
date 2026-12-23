@@ -134,6 +134,21 @@ describe('collectGrokCliUsage', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe('https://cli.test/v1/settings');
   });
 
+  it('hands the caller\'s abort signal to its requests', async () => {
+    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
+    await authFile({ 'https://auth.x.ai::client': session() });
+    fetchMock.mockRejectedValue(new Error('aborted'));
+    const controller = new AbortController();
+    controller.abort();
+
+    const usage = await collectGrokCliUsage({
+      home, fetch: fetchMock, timeoutMs: 5_000, baseUrl: 'https://cli.test/v1', signal: controller.signal,
+    });
+
+    expect(fetchMock.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+    expect(usage).toMatchObject({ status: 'error' });
+  });
+
   it('returns null when grok has no login', async () => {
     home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     expect(await collect()).toBeNull();

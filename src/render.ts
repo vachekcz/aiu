@@ -556,6 +556,38 @@ interface ScreenLine {
   gap?: boolean;
 }
 
+/** Freshness of the picker's data. `nextMs` is null while a load is running. */
+export interface RefreshStatus {
+  /** Age of the oldest row on screen. */
+  ageMs: number;
+  nextMs: number | null;
+  /** The last load left some rows alone. */
+  failed: boolean;
+}
+
+/** Time that has passed or is left, to the second: "24s", "3m 12s", "1h 5m". */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/** The status in its long and its short form; the top border takes the first that fits. */
+function statusHints({ ageMs, nextMs, failed }: RefreshStatus): Cell[] {
+  if (nextMs === null) return [[segment('Refreshing…', 'cyan')]];
+  const age = formatElapsed(ageMs);
+  // Round up, so the countdown reads 0s only once the load is due.
+  const next = formatElapsed(Math.ceil(nextMs / 1000) * 1000);
+  if (failed) {
+    return [
+      [segment('Refresh failed', 'yellow'), segment(` · data ${age} old · retry in ${next}`, 'dim')],
+      [segment('failed', 'yellow'), segment(` · ${age} old`, 'dim')],
+    ];
+  }
+  return [[segment(`Updated ${age} ago · refresh in ${next}`, 'dim')], [segment(`${age} old · next ${next}`, 'dim')]];
+}
+
 /** Wrap styled content before painting so every continuation stays inside the same frame. */
 function wrap(cells: Cell, width: number, fields?: Cell[]): Cell[] {
   const rows: Cell[] = [[]];
@@ -596,7 +628,8 @@ function wrap(cells: Cell, width: number, fields?: Cell[]): Cell[] {
 }
 
 function renderPanels(
-  panels: Panel[], { color, width, height, selectedId }: PrintOptions & { height?: number; selectedId?: string },
+  panels: Panel[],
+  { color, width, height, selectedId, status }: PrintOptions & { height?: number; selectedId?: string; status?: RefreshStatus },
 ): ScreenLine[] {
   const natural = Math.max(...panels.flatMap(({ title, rows, hint }) => [
     title.length + cellWidth(hint) + 10,
@@ -610,11 +643,14 @@ function renderPanels(
   const side = framed ? paintLine([edge('│')], color) : '';
   const result: ScreenLine[] = [];
   const commands: string[] = [];
-  for (const { title, rows, hint } of panels) {
+  for (const [index, { title, rows, hint }] of panels.entries()) {
     if (result.length) result.push({ text: '', gap: true });
     if (framed) {
       const room = size - title.length - 5;
-      const right = hint.length && cellWidth(hint) + 3 <= room ? [segment(' '), ...hint, edge(' ─')] : [];
+      // The status is not part of `natural`: it takes what room the frame has and never widens it.
+      const hints = index === 0 && status ? [...statusHints(status), hint] : [hint];
+      const fitting = hints.find((candidate) => candidate.length && cellWidth(candidate) + 3 <= room);
+      const right = fitting ? [segment(' '), ...fitting, edge(' ─')] : [];
       result.push({ text: paintLine([
         edge('╭─ '), segment(title, 'bold'), edge(' ' + '─'.repeat(room - cellWidth(right))), ...right, edge('╮'),
       ], color) });
@@ -694,9 +730,9 @@ export function renderOverview(usages: AccountUsage[], now: Date, options: Overv
 }
 
 export function renderPicker(
-  panels: Panel[], color: ColorMode, width: number, height: number, selectedId?: string,
+  panels: Panel[], color: ColorMode, width: number, height: number, selectedId?: string, status?: RefreshStatus,
 ): ScreenLine[] {
-  return renderPanels(panels, { color, width, height, selectedId });
+  return renderPanels(panels, { color, width, height, selectedId, status });
 }
 
 export function renderJson(usages: AccountUsage[], now: Date, tools: ToolStatus[] = [], activeIds?: ReadonlySet<string>): string {

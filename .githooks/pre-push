@@ -41,8 +41,13 @@ if hook_worktree_differs; then
 fi
 
 # Doc links on every push, including a docs-only one. No path patterns, so a
-# code push still caches. Same command as `pnpm run docs:links`.
-hook_step "Doc links" -- node scripts/check-doc-links.cjs --exclude docs/superpowers
+# code push still caches.
+#
+# Steps run package scripts with `node --run`, not `pnpm run`: pnpm installs
+# first when node_modules is out of step with package.json. That would rewrite
+# pnpm-lock.yaml in the working tree while the push goes out with the old one,
+# and CI would then fail on its frozen install.
+hook_step "Doc links" -- node --run docs:links
 
 # Docs-only push: the link check above is the whole subset. Same patterns as
 # the `changes` job in CI.
@@ -56,11 +61,9 @@ if [ ! -d "$ROOT/node_modules" ]; then
   exit 1
 fi
 
-# `--silent` is a pnpm flag and has to come before the script name. After the
-# name, pnpm forwards it to the script.
-hook_step "Typecheck" -- pnpm --silent run typecheck
+hook_step "Typecheck" -- node --run typecheck
 
-hook_step "Unit tests" -- pnpm --silent test
+hook_step "Unit tests" -- node --run test
 
 hook_cache_store
 echo "✅ Local checks passed — pushing."

@@ -1,5 +1,6 @@
 version: 2
 updates:
+  # "npm" is the Dependabot ecosystem for pnpm-lock.yaml as well.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:

@@ -1,6 +1,6 @@
 # Adapted from the dev-template bundle github-ci (base/node-ci.yml, 2026-10-10).
 #
-# CI runs the local pre-push checks (.githooks/pre-push) plus `npm audit`.
+# CI runs the local pre-push checks (.githooks/pre-push) plus `pnpm audit`.
 # A green pre-push should mean a green CI, except the audit, which stays here
 # because it calls the npm registry. When you add or remove a hook step, mirror
 # it here, and keep the docs-only patterns of both in line.
@@ -98,28 +98,34 @@ jobs:
           # Check jobs never push back; don't leave the token in .git/config.
           persist-credentials: false
 
+      # Reads the pnpm version from "packageManager" in package.json. Before
+      # setup-node, whose pnpm cache asks pnpm where its store is.
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v7
         with:
           # .nvmrc is the single source of the Node version for CI and local dev.
           node-version-file: .nvmrc
-          cache: npm
+          cache: pnpm
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
       - name: Typecheck
         if: matrix.check == 'static'
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       - name: Dependency audit
         if: matrix.check == 'static'
-        run: npm audit --omit=dev
+        run: pnpm audit --prod
 
       - name: Unit tests
         if: matrix.check == 'unit'
-        run: npm test
+        run: pnpm test
 
   # Fast, and not part of the docs-only skip: a Markdown change must still be
-  # checked. Same command as `npm run docs:links` and the pre-push step.
+  # checked. Same command as `pnpm run docs:links` and the pre-push step. Called
+  # with node, so the job needs neither pnpm nor an install: `pnpm run` installs
+  # missing dependencies before it runs a script.
   docs:
     name: Doc links
     runs-on: ubuntu-latest
@@ -134,7 +140,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Doc links
-        run: npm run docs:links
+        run: node scripts/check-doc-links.cjs --exclude docs/superpowers
 
   # The single check branch protection requires. On a docs-only PR the
   # typecheck and test legs are skipped and that skip is allowed. Doc links

@@ -46,6 +46,10 @@ step of the hook in CI too, and the docs-only patterns of both in line.
   access token to the CLI's billing endpoint and never refreshes it or writes
   the file back: a refresh rotates the token and can sign the `grok` CLI out.
 - Write rotated tokens back to Keychain before using the response.
+- Leaving the picker aborts its usage requests, never a token refresh in
+  flight: the rotated token must still reach Keychain.
+- The picker's minute refresh asks only for the limits. It never runs the
+  `claude`, `codex` or `grok` CLIs.
 - One failing account renders as an error row; it never fails or hangs the
   whole command.
 - The renderer knows only the normalised `Limit`, never a provider's response

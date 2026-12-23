@@ -63,7 +63,9 @@ over a line of its own above the frame, which would cost the accounts a row in a
   does on start.
 - Leaving the picker aborts the running usage requests and ignores their result. A token refresh in
   flight is not aborted: it finishes and writes the rotated token to Keychain before the process ends.
-- The refresh uses the same provider filter as the picker (`aiu switch codex`) and skips the tool check.
+- The refresh uses the same provider filter as the picker (`aiu switch codex`) and asks only for the
+  limits. The tool versions and the Claude and Codex active marks come from running those CLIs, which is
+  too slow and too heavy to repeat every minute, so they stay as loaded at start.
 
 ## Left to the builder
 

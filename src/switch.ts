@@ -1,4 +1,4 @@
-import type { pickAccount, PickerAction } from './picker.ts';
+import type { pickAccount, PickerAction, PickerData } from './picker.ts';
 import { findProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
 import type { ColorMode } from './render.ts';
@@ -15,6 +15,17 @@ export interface SwitchDeps {
   color: ColorMode;
   out: (text: string) => void;
   err: (text: string) => void;
+}
+
+export const REFRESH_INTERVAL_MS = 60_000;
+
+/**
+ * A reload for the open picker asks only for the limits. Which profile is active and the tool versions
+ * come from the CLIs themselves, which is too slow to repeat every minute, so those are reused.
+ */
+export interface Reload {
+  signal: AbortSignal;
+  activeIds: ReadonlySet<string>;
 }
 
 export interface UsageState {
@@ -111,12 +122,35 @@ async function selectAccount(
 
 const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessions keep their profile.';
 
-export async function pickAndSwitch(deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize): Promise<number> {
+const pickerData = (state: UsageState, failure?: string): PickerData => ({
+  usages: state.usages,
+  activeIds: state.activeIds,
+  manualLogins: state.manualLogins,
+  updatedAt: oldestFetch(state),
+  checkedAt: state.checkedAt,
+  ...(failure ? { failure } : {}),
+});
+
+export async function pickAndSwitch(
+  deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize, reload?: (context: Reload) => Promise<UsageState>,
+): Promise<number> {
   let selectedId: string | undefined;
   let notice: string | undefined;
+  /** Loads the limits again for the open picker and keeps `state` in step with what it shows. */
+  const load = reload && (async (signal: AbortSignal): Promise<PickerData> => {
+    const fresh = await reload({ signal, activeIds: state.activeIds });
+    // The picker closed meanwhile and aborted the requests, so these rows say nothing.
+    if (signal.aborted) return pickerData(state);
+    const merged = mergeRefresh(state, fresh);
+    Object.assign(state, merged.state);
+    return pickerData(state, merged.failure);
+  });
   while (true) {
+    const live = load && {
+      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, load,
+    };
     const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
-      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice,
+      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, ...(live ? { live } : {}),
     });
     if (!choice) return 0;
     selectedId = choice.id;
@@ -136,7 +170,7 @@ export async function pickAndSwitch(deps: SwitchDeps, state: UsageState, reautho
 
 export async function switchCommand(
   deps: SwitchDeps, argument: string | undefined, auto: boolean,
-  load: (provider: ProviderId | undefined, includeTools: boolean) => Promise<UsageState>,
+  load: (provider: ProviderId | undefined, includeTools: boolean, reload?: Reload) => Promise<UsageState>,
   reauthorize: Reauthorize,
 ): Promise<number> {
   const [name, label, ...extra] = argument?.split('/') ?? [];
@@ -157,7 +191,7 @@ export async function switchCommand(
     deps.err(`No accounts yet. Add one with: ${login}`);
     return 1;
   }
-  if (!auto && !label) return pickAndSwitch(deps, state, reauthorize);
+  if (!auto && !label) return pickAndSwitch(deps, state, reauthorize, (reload) => load(provider, false, reload));
   const targets: string[] = [];
   if (auto) {
     const advice = recommend(usages, deps.now()).providers;

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
-import { pickAccount } from '../src/picker.ts';
+import { pickAccount, type PickerData } from '../src/picker.ts';
 import { terminal } from './helpers/terminal.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
 import { accountId, AuthExpiredError, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
@@ -525,6 +525,8 @@ describe('help and unknown input', () => {
     expect(stdout).toContain('eval "$(aiu shell)"');
     expect(stdout).toMatch(/Enter +Switch profiles/);
     expect(stdout).toMatch(/R +Renew .* without switching/);
+    expect(stdout).toMatch(/Space +Load the limits again now/);
+    expect(stdout).toContain('loads the limits again every minute');
     expect(stdout).toContain('aiu switch [provider] --auto');
     expect(pick).not.toHaveBeenCalled();
     expect(toolCommands).toEqual([]);
@@ -927,5 +929,110 @@ describe('aiu switch', () => {
     ]) expect(await main(argv, { ...options, interactive: false })).toBe(2);
     expect(locks).toEqual([]);
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  describe('live refresh', () => {
+    const LATER = new Date(NOW.getTime() + 60_000);
+    let clock: Date;
+    const percents = (rows: AccountUsage[]) => rows.map((row) => (row.status === 'ok' ? row.limits[0]!.percent : row.message));
+    const reports = (percent: number) => {
+      options.providers!.claude!.fetchUsage = async () => ({ limits: [session(percent, 2)] });
+    };
+
+    beforeEach(() => {
+      clock = NOW;
+      options.now = () => clock;
+    });
+
+    it('hands the picker a load that reads only the limits again and keeps the state in step', async () => {
+      toolVersions.claude = '2.1.330 (Claude Code)';
+      const email = vi.spyOn(options.profiles!, 'email');
+      const grokCli = vi.fn<CliDeps['grokCli']>(async () => null);
+      const signal = new AbortController().signal;
+      let next: PickerData | undefined;
+      pick.mockImplementationOnce(async (_rows, _active, _now, _color, context) => {
+        const live = context!.live!;
+        expect(live).toMatchObject({ intervalMs: 60_000, updatedAt: NOW, checkedAt: NOW });
+        expect(live.now()).toBe(NOW);
+        const versionChecks = toolCommands.length;
+        const profileChecks = email.mock.calls.length;
+        reports(77);
+        clock = LATER;
+        next = await live.load(signal);
+        expect(toolCommands).toHaveLength(versionChecks);
+        expect(email).toHaveBeenCalledTimes(profileChecks);
+        return { action: 'reauthorize', id: 'chatgpt/pro' };
+      });
+      options.providers!.chatgpt!.login = async () => ({ identity: 'pro@example.com', credentials: { token: 'new' } });
+
+      expect(await main([], { ...options, grokCli })).toBe(0);
+
+      expect(percents(next!.usages)).toEqual([77, 77, 15]);
+      expect(next).toMatchObject({ activeIds: new Set(['claude/main']), updatedAt: LATER, checkedAt: LATER });
+      expect(next!.failure).toBeUndefined();
+      expect(grokCli).toHaveBeenLastCalledWith(dir, signal);
+      const [rows, active, , , context] = pick.mock.calls[1]!;
+      expect(percents(rows)).toEqual([77, 77, 15]);
+      expect(active).toEqual(new Set(['claude/main']));
+      expect(context!.tools).toEqual([expect.objectContaining({ id: 'claude', installed: '2.1.330' })]);
+      expect(context!.live).toMatchObject({ updatedAt: LATER, checkedAt: LATER });
+    });
+
+    it('reloads only the filtered service of aiu switch codex', async () => {
+      pick.mockImplementationOnce(async (_rows, _active, _now, _color, context) => {
+        const next = await context!.live!.load(new AbortController().signal);
+        expect(next.usages.map((usage) => accountId(usage.account))).toEqual(['chatgpt/pro']);
+        return null;
+      });
+      expect(await main(['switch', 'codex'], options)).toBe(0);
+      expect(pick).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the last good limits and says which accounts could not be refreshed', async () => {
+      pick.mockImplementationOnce(async (rows, _active, _now, _color, context) => {
+        options.providers!.claude!.fetchUsage = async () => { throw new Error('Offline'); };
+        clock = LATER;
+        const next = await context!.live!.load(new AbortController().signal);
+        expect(next.usages).toEqual(rows);
+        expect(next).toMatchObject({
+          updatedAt: NOW, checkedAt: LATER, failure: 'Could not refresh 2 accounts. claude/main: Offline',
+        });
+        return null;
+      });
+      expect(await main([], options)).toBe(0);
+      expect(pick).toHaveBeenCalledOnce();
+    });
+
+    it('ignores a reload that the closing picker aborted', async () => {
+      pick.mockImplementationOnce(async (rows, _active, _now, _color, context) => {
+        reports(77);
+        clock = LATER;
+        const controller = new AbortController();
+        controller.abort();
+        const next = await context!.live!.load(controller.signal);
+        expect(next.usages).toEqual(rows);
+        expect(next).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
+        expect(next.failure).toBeUndefined();
+        return { action: 'reauthorize', id: 'chatgpt/pro' };
+      });
+      options.providers!.chatgpt!.login = async () => ({ identity: 'pro@example.com', credentials: { token: 'new' } });
+      expect(await main([], options)).toBe(0);
+      expect(percents(pick.mock.calls[1]![0])).toEqual([100, 15, 15]);
+    });
+
+    it('keeps the schedule and the age of the other rows across a reauthorization', async () => {
+      pick.mockImplementationOnce(async () => {
+        clock = LATER;
+        return { action: 'reauthorize', id: 'claude/main' };
+      });
+      expect(await main([], options)).toBe(0);
+      expect(pick.mock.calls[1]![4]!.live).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
+      expect(pick.mock.calls[1]![4]!.notice).toContain('Limits updated');
+    });
+
+    it('offers no refresh outside the picker', async () => {
+      expect(await main(['-p'], options)).toBe(0);
+      expect(stdout).not.toMatch(/Updated|refresh/i);
+    });
   });
 });

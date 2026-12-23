@@ -165,11 +165,12 @@
 
 **Interfaces:**
 - Consumes: Tasks 2–4.
-- Produces: `pickAndSwitch(deps, state, reauthorize, reload?: (signal: AbortSignal) => Promise<UsageState>)`; `load` of `switchCommand` and `loadUsage` take a trailing `signal?: AbortSignal`; `CliDeps.grokCli: (home: string, signal?: AbortSignal) => …`. `REFRESH_INTERVAL_MS = 60_000` in `src/switch.ts`. The live `load` merges with `mergeRefresh`, mutates `state` in place and returns the state it holds when the signal is already aborted.
+- Produces: `interface Reload { signal: AbortSignal; activeIds: ReadonlySet<string> }` and `pickAndSwitch(deps, state, reauthorize, reload?: (context: Reload) => Promise<UsageState>)`; `load` of `switchCommand` and `loadUsage` take a trailing `reload?: Reload`; `CliDeps.grokCli: (home: string, signal?: AbortSignal) => …`. `REFRESH_INTERVAL_MS = 60_000` in `src/switch.ts`. The live `load` merges with `mergeRefresh`, mutates `state` in place and returns the state it holds when the signal is already aborted.
+- A reload reuses `reload.activeIds` for Claude and Codex instead of calling `activeAccounts`, which runs `claude auth status` and the Codex status check. The Grok mark still follows the first Grok CLI row.
 - `USAGE` gains `Space        Load the limits again now` and `The picker loads the limits again every minute.`
 
 - [ ] **Step 1: Failing tests** in `describe('aiu switch')`:
-  - `pick` receives `live` with `intervalMs: 60_000`, `updatedAt` and `checkedAt` equal to `NOW`; calling `live.load(new AbortController().signal)` after the provider's percentage changed returns the new percentage, does not run any `--version` command, and a second `pick` call (after `reauthorize`) gets the merged rows.
+  - `pick` receives `live` with `intervalMs: 60_000`, `updatedAt` and `checkedAt` equal to `NOW`; calling `live.load(new AbortController().signal)` after the provider's percentage changed returns the new percentage, runs no `--version` command and no profile check, and a second `pick` call (after `reauthorize`) gets the merged rows.
   - `aiu switch codex`: `live.load` returns only the ChatGPT row.
   - a provider that starts throwing `new Error('Offline')`: `live.load` returns the old limits and `failure: 'Could not refresh claude/other: Offline'` (the row whose fetch failed), and `updatedAt` stays `NOW` while the clock moved on.
   - `live.load` with an aborted signal returns the rows unchanged even though the provider now reports other limits.

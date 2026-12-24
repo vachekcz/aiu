@@ -52,9 +52,11 @@ when `aiu` starts.
 
 Running `aiu` several times does not multiply the requests. Loaded limits are kept in
 `~/.config/ai-usage/cache` and every run uses them for up to 55 seconds; Space asks for limits at
-most 10 seconds old. When a service answers HTTP 429, no run asks it again before `Retry-After`,
-or before a pause that starts at a minute and doubles up to 15 minutes. Until then `aiu` shows the
-last limits, up to an hour old, and says they are old. The Grok CLI row is loaded every time.
+most 10 seconds old. When a service answers HTTP 429 for an account, no run asks about that account
+again before `Retry-After` (at most an hour) or a pause that starts at a minute and doubles up to
+15 minutes, whichever is longer. Until then `aiu` shows the last limits, up to an hour old, and says
+they are old; an open picker keeps the rows it already shows. The Grok CLI row is loaded every
+time.
 
 **Just want the table?** Run `aiu -p` or `aiu --print`. For scripts, use `aiu --json`.
 Plain `aiu` also prints once and exits when input or output is redirected. Run `aiu --help`

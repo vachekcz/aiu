@@ -9,12 +9,12 @@ import { withFileLock } from './lock.ts';
 import { pickAccount } from './picker.ts';
 import { accountEmail, activeAccounts, grokHomes, matchingAccounts, nativeProfiles } from './profiles.ts';
 import { providers as defaultProviders } from './providers/index.ts';
-import { colorMode, formatElapsed, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
+import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
 import { fileUsageCache, type UsageCache } from './usageCache.ts';
 import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
-import { pickAndSwitch, staleRows, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
+import { pickAndSwitch, staleRows, staleWarning, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
 
@@ -193,7 +193,7 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
   const at = deps.now();
   const fetchedAt = new Map(usages.map((usage) =>
     [accountId(usage.account), (usage.status === 'ok' && usage.fetchedAt) || at]));
-  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at, failed: staleRows(usages).length > 0 };
+  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at, failedIds: new Set(usages.flatMap((usage) => staleRows([usage]).length ? [accountId(usage.account)] : [])) };
 }
 
 async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {
@@ -217,9 +217,8 @@ async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<
   }
   deps.out(renderOverview(usages, now, { color: deps.color, width: deps.columns, tools, activeIds }));
   for (const usage of usages) {
-    if (usage.status !== 'ok' || !usage.stale || !usage.fetchedAt) continue;
-    const age = formatElapsed(now.getTime() - usage.fetchedAt.getTime());
-    deps.err(`${accountId(usage.account)}: ${usage.stale}. Showing limits from ${age} ago.`);
+    const warning = staleWarning(usage, now);
+    if (warning) deps.err(warning);
   }
   return 0;
 }

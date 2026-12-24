@@ -96,7 +96,7 @@ async function requestTokens(init: {
   if (response.status === 400 || response.status === 401) {
     throw new AuthExpiredError(`ChatGPT token request rejected (HTTP ${response.status})`);
   }
-  if (!response.ok) throw new Error(`ChatGPT token request HTTP ${response.status}`);
+  if (!response.ok) throw httpError(`ChatGPT token request HTTP ${response.status}`, response);
   return (await response.json()) as Record<string, unknown>;
 }
 

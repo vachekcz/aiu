@@ -1,7 +1,7 @@
 import type { pickAccount, PickerAction, PickerData } from './picker.ts';
 import { findProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
-import type { ColorMode } from './render.ts';
+import { formatElapsed, type ColorMode } from './render.ts';
 import type { applyHome } from './shell.ts';
 import { resolveToolId, type ToolStatus } from './tools.ts';
 import { accountId, LABEL_PATTERN, needsLogin, type Account, type AccountUsage, type ProviderId } from './types.ts';
@@ -39,8 +39,8 @@ export interface UsageState {
   fetchedAt: ReadonlyMap<string, Date>;
   /** When the limits were last requested, successfully or not. */
   checkedAt: Date;
-  /** Some rows are old because newer limits could not be loaded. */
-  failed?: boolean;
+  /** Rows that are old because newer limits could not be loaded. */
+  failedIds?: ReadonlySet<string>;
 }
 
 /** Why some accounts show old limits, in one line. */
@@ -51,6 +51,13 @@ export function refreshFailure(failures: string[]): string | undefined {
 
 export const staleRows = (usages: AccountUsage[]): string[] =>
   usages.flatMap((usage) => usage.status === 'ok' && usage.stale ? [`${accountId(usage.account)}: ${usage.stale}`] : []);
+
+/** Says how old the limits of a row are when newer ones could not be loaded. */
+export function staleWarning(usage: AccountUsage, now: Date): string | undefined {
+  if (usage.status !== 'ok' || !usage.stale || !usage.fetchedAt) return undefined;
+  const age = formatElapsed(now.getTime() - usage.fetchedAt.getTime());
+  return `${accountId(usage.account)}: ${usage.stale}. Showing limits from ${age} ago.`;
+}
 
 /** When the oldest row on screen was fetched; the time of the last request when there is no row. */
 export function oldestFetch({ fetchedAt, checkedAt }: UsageState): Date {
@@ -66,21 +73,26 @@ export function oldestFetch({ fetchedAt, checkedAt }: UsageState): Date {
 export function mergeRefresh(previous: UsageState, fresh: UsageState): { state: UsageState; failure?: string } {
   const before = new Map(previous.usages.map((usage) => [accountId(usage.account), usage]));
   const failures: string[] = [];
+  const failedIds = new Set<string>();
+  const fail = (id: string, reason: string) => {
+    failedIds.add(id);
+    failures.push(`${id}: ${reason}`);
+  };
   const fetchedAt = new Map<string, Date>();
   const usages = fresh.usages.map((usage) => {
     const id = accountId(usage.account);
     const old = before.get(id);
     if (usage.status === 'error' && !usage.loginRequired && old?.status === 'ok') {
-      failures.push(`${id}: ${usage.message}`);
+      fail(id, usage.message);
       fetchedAt.set(id, previous.fetchedAt.get(id) ?? previous.checkedAt);
       return old;
     }
-    if (usage.status === 'ok' && usage.stale) failures.push(`${id}: ${usage.stale}`);
+    if (usage.status === 'ok' && usage.stale) fail(id, usage.stale);
     fetchedAt.set(id, fresh.fetchedAt.get(id) ?? fresh.checkedAt);
     return usage;
   });
   const failure = refreshFailure(failures);
-  const state = { ...fresh, usages, tools: previous.tools, fetchedAt, failed: failures.length > 0 };
+  const state = { ...fresh, usages, tools: previous.tools, fetchedAt, failedIds };
   return { state, ...(failure ? { failure } : {}) };
 }
 
@@ -115,10 +127,13 @@ async function selectAccount(
     const { usage: updated, cancelled } = await reauthorize(account);
     state.usages = usages.map((row) => row === target ? updated : row);
     state.fetchedAt = new Map(state.fetchedAt).set(id, deps.now());
+    state.failedIds = new Set([...state.failedIds ?? []].filter((failedId) => failedId !== id));
     if (cancelled) throw new Error('Usage login saved. Action cancelled before switching profiles.');
     target = updated;
     if (action === 'reauthorize') return 'renewed';
   }
+  const warning = staleWarning(target, deps.now());
+  if (warning) deps.err(warning);
   if (activeIds.has(id)) {
     deps.out(`✓ ${id} is already active${remaining(target)}`);
     return 'active';
@@ -136,13 +151,15 @@ async function selectAccount(
 
 const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessions keep their profile.';
 
+const hasFailed = (state: UsageState): boolean => (state.failedIds?.size ?? 0) > 0;
+
 const pickerData = (state: UsageState, failure?: string): PickerData => ({
   usages: state.usages,
   activeIds: state.activeIds,
   manualLogins: state.manualLogins,
   updatedAt: oldestFetch(state),
   checkedAt: state.checkedAt,
-  failed: state.failed ?? false,
+  failed: hasFailed(state),
   ...(failure ? { failure } : {}),
 });
 
@@ -150,7 +167,7 @@ export async function pickAndSwitch(
   deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize, reload?: (context: Reload) => Promise<UsageState>,
 ): Promise<number> {
   let selectedId: string | undefined;
-  let notice = refreshFailure(staleRows(state.usages));
+  let notice: string | undefined;
   /** Loads the limits again for the open picker and keeps `state` in step with what it shows. */
   const load = reload && (async (signal: AbortSignal, manual = false): Promise<PickerData> => {
     const fresh = await reload({ signal, manual, activeIds: state.activeIds });
@@ -162,7 +179,7 @@ export async function pickAndSwitch(
   });
   while (true) {
     const live = load && {
-      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, failed: state.failed ?? false, load,
+      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, failed: hasFailed(state), failure: refreshFailure(staleRows(state.usages)), load,
     };
     const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
       tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, ...(live ? { live } : {}),

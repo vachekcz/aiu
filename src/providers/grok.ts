@@ -163,6 +163,8 @@ export function hasActiveSubscription(json: unknown): boolean {
  */
 function checkResponse(response: Response, what: string): void {
   if (response.ok) return;
+  // A rate limit is one even when Cloudflare sends it as a page: it has to start the pause.
+  if (response.status === 429) throw httpError(`Grok ${what} HTTP 429`, response);
   const contentType = response.headers.get('content-type') ?? '';
   if ((contentType.includes('text/html') && response.status < 500) || response.headers.has('cf-mitigated')) {
     throw new BlockedError(`Grok ${what} blocked by Cloudflare (HTTP ${response.status})`);

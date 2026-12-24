@@ -501,6 +501,22 @@ describe('renderUpdateOutcome', () => {
   });
 });
 
+describe('renderJson with shared limits', () => {
+  const row = usageBuilders(now).ok('claude', 'work', []);
+  const account = (usage: AccountUsage) => JSON.parse(renderJson([usage], now)).accounts[0];
+
+  it('marks limits that could not be renewed', () => {
+    expect(account({ ...row, fetchedAt: now, stale: 'Claude usage HTTP 429' } as AccountUsage))
+      .toMatchObject({ stale: 'Claude usage HTTP 429', fetchedAt: now.toISOString() });
+  });
+
+  it('adds nothing to limits that are only shared', () => {
+    const shared = account({ ...row, fetchedAt: now } as AccountUsage);
+    expect(shared).not.toHaveProperty('stale');
+    expect(shared).not.toHaveProperty('fetchedAt');
+  });
+});
+
 describe('picker refresh status', () => {
   const { ok, session, week } = usageBuilders(now);
   const rows = [ok('claude', 'work', [session(12, 3), week(30, 48)]), ok('chatgpt', 'pro', [week(23, 12)])];

@@ -106,7 +106,7 @@ async function requestTokens(body: Record<string, string>, signal?: AbortSignal)
   if (response.status === 400 || response.status === 401) {
     throw new AuthExpiredError(`Claude token request rejected (HTTP ${response.status})`);
   }
-  if (!response.ok) throw new Error(`Claude token request HTTP ${response.status}`);
+  if (!response.ok) throw httpError(`Claude token request HTTP ${response.status}`, response);
   return (await response.json()) as Record<string, unknown>;
 }
 

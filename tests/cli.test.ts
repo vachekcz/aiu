@@ -163,6 +163,41 @@ describe('aiu', () => {
       expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
     });
 
+    /** An account known by the fake provider's identity whose limits are 3 minutes old and rate limited. */
+    const rateLimitedAccount = async () => {
+      const { identity } = await fakeProvider.login(io);
+      accounts = [{ provider: 'claude', label: 'personal', identity }];
+      await fileUsageCache.write('claude/personal', {
+        last: {
+          snapshot: { limits: [{ label: 'Week', kind: 'weekly', percent: 10, resetsAt: new Date(NOW.getTime() + 3_600_000), severity: 'normal' }] },
+          fetchedAt: new Date(NOW.getTime() - 180_000),
+        },
+        blocked: { until: new Date(NOW.getTime() + 60_000), strikes: 1, message: 'Claude usage HTTP 429' },
+      });
+      return identity!;
+    };
+
+    it.each([
+      ['a direct switch', ['switch', 'claude/personal']],
+      ['--auto', ['switch', '--auto']],
+    ])('says that limits are old on %s', async (_name, argv) => {
+      const identity = await rateLimitedAccount();
+      const profiles = { email: async () => identity, login: async () => undefined };
+      await main(argv, { ...cached(), profiles });
+      expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
+    });
+
+    it('no longer reports a failed refresh after the only old row is reauthorized', async () => {
+      await rateLimitedAccount();
+      const seen: (boolean | undefined)[] = [];
+      const pick: typeof pickAccount = async (_usages, _active, _now, _color, options) => {
+        seen.push(options?.live?.failed);
+        return seen.length === 1 ? { action: 'reauthorize', id: 'claude/personal' } : null;
+      };
+      expect(await main([], { ...cached(), interactive: true, pick })).toBe(0);
+      expect(seen).toEqual([true, false]);
+    });
+
     it.each([
       ['login', ['login', 'claude', '--name', 'personal']],
       ['remove', ['remove', 'claude/personal']],

@@ -38,6 +38,8 @@ export interface LiveRefresh {
   updatedAt: Date;
   checkedAt: Date;
   failed?: boolean;
+  /** Why the rows it opens with are old; the next successful load takes it away. */
+  failure?: string;
   /** Must not reject. The signal aborts when the picker closes; the result is then ignored. `manual` is Space. */
   load: (signal: AbortSignal, manual?: boolean) => Promise<PickerData>;
 }
@@ -115,8 +117,8 @@ export async function pickAccount(
     selected = kept >= 0 ? kept : view.initial;
   };
 
-  let message = clean(notice ?? '');
-  let messageFromLoad = false;
+  let message = clean(notice ?? live?.failure ?? '');
+  let messageFromLoad = !notice && !!live?.failure;
   let loading = false;
   const closed = new AbortController();
   const dueAt = () => data.checkedAt.getTime() + (live?.intervalMs ?? 0);

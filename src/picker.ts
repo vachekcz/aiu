@@ -25,6 +25,8 @@ export interface PickerData {
   updatedAt: Date;
   /** When the limits were last requested. Earlier rows mean that request failed for them. */
   checkedAt: Date;
+  /** Whether the rows are older than the provider would give now. Unset: rows older than the request are. */
+  failed?: boolean;
   /** Why some rows were left alone; shown once above the controls. */
   failure?: string;
 }
@@ -35,8 +37,9 @@ export interface LiveRefresh {
   now: () => Date;
   updatedAt: Date;
   checkedAt: Date;
-  /** Must not reject. The signal aborts when the picker closes; the result is then ignored. */
-  load: (signal: AbortSignal) => Promise<PickerData>;
+  failed?: boolean;
+  /** Must not reject. The signal aborts when the picker closes; the result is then ignored. `manual` is Space. */
+  load: (signal: AbortSignal, manual?: boolean) => Promise<PickerData>;
 }
 
 interface PickerOptions {
@@ -79,7 +82,7 @@ export async function pickAccount(
   { input = process.stdin, output = process.stdout, tools, selectedId, notice, manualLogins, live }: PickerOptions = {},
 ): Promise<PickerAction | null> {
   let data: PickerData = {
-    usages, activeIds, manualLogins, updatedAt: live?.updatedAt ?? now, checkedAt: live?.checkedAt ?? now,
+    usages, activeIds, manualLogins, updatedAt: live?.updatedAt ?? now, checkedAt: live?.checkedAt ?? now, failed: live?.failed,
   };
   const columns = () => (output.columns || 80) - 1;
   let width = columns();
@@ -120,7 +123,7 @@ export async function pickAccount(
   const refreshStatus = (): RefreshStatus | undefined => {
     if (!live) return undefined;
     const at = live.now().getTime();
-    return { ageMs: at - data.updatedAt.getTime(), nextMs: loading ? null : dueAt() - at, failed: data.updatedAt < data.checkedAt };
+    return { ageMs: at - data.updatedAt.getTime(), nextMs: loading ? null : dueAt() - at, failed: data.failed ?? data.updatedAt < data.checkedAt };
   };
 
   const small = () => (output.columns || 80) <= MOVE.length + RENEW_AND_SWITCH.length || (output.rows || 24) < 8;
@@ -176,15 +179,15 @@ export async function pickAccount(
     painted = visible;
   };
 
-  const refresh = () => {
+  const refresh = (manual = false) => {
     if (!live || loading) return;
     loading = true;
     draw(true);
     // The contract says load never rejects. If it does, keep the rows and count it as a failed request.
     const failed = (error: unknown): PickerData => ({
-      ...data, checkedAt: live.now(), failure: `Could not refresh: ${error instanceof Error ? error.message : String(error)}`,
+      ...data, checkedAt: live.now(), failed: true, failure: `Could not refresh: ${error instanceof Error ? error.message : String(error)}`,
     });
-    void live.load(closed.signal).catch(failed).then((next) => {
+    void live.load(closed.signal, manual).catch(failed).then((next) => {
       if (closed.signal.aborted) return;
       loading = false;
       data = next;
@@ -203,7 +206,7 @@ export async function pickAccount(
   return runPicker(input, output, draw, (key) => {
     if (small()) return;
     if (live && key.name === 'space' && !key.ctrl && !key.meta) {
-      if (live.now().getTime() - data.checkedAt.getTime() >= MIN_RELOAD_GAP_MS) refresh();
+      if (live.now().getTime() - data.checkedAt.getTime() >= MIN_RELOAD_GAP_MS) refresh(true);
       return;
     }
     const id = view.choices[selected];

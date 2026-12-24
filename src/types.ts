@@ -42,7 +42,16 @@ export interface UsageSnapshot {
 }
 
 export type AccountUsage =
-  | { account: Account; status: 'ok'; plan?: string; limits: Limit[] }
+  | {
+      account: Account;
+      status: 'ok';
+      plan?: string;
+      limits: Limit[];
+      /** Set when the limits come from an earlier load, by this run or another one. */
+      fetchedAt?: Date;
+      /** Why newer limits could not be loaded. */
+      stale?: string;
+    }
   | { account: Account; status: 'error'; message: string; hint?: string; loginRequired?: true };
 
 export const needsLogin = (usage: AccountUsage): boolean => usage.status === 'error' && usage.loginRequired === true;
@@ -71,6 +80,17 @@ export interface Provider<C> {
   /** Throws AuthExpiredError when the provider rejects the refresh token. */
   refresh(credentials: C, signal: AbortSignal): Promise<C>;
   fetchUsage(credentials: C, signal: AbortSignal): Promise<UsageSnapshot>;
+}
+
+/** HTTP 429: the provider wants fewer requests. */
+export class RateLimitedError extends Error {
+  override name = 'RateLimitedError';
+  readonly retryAfterMs: number | undefined;
+
+  constructor(message: string, retryAfterMs?: number) {
+    super(message);
+    this.retryAfterMs = retryAfterMs;
+  }
 }
 
 /** The stored login is no longer valid; the user has to log in again. */

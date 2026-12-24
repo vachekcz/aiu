@@ -1,7 +1,7 @@
 import { waitForOAuthCallback } from '../oauth/callbackServer.ts';
 import { createPkce, createState, decodeJwtPayload } from '../oauth/pkce.ts';
 import { AuthExpiredError, severityForPercent, type Limit, type LimitKind, type Provider, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, httpError } from './parsing.ts';
 
 // OAuth parameters of the Codex CLI (verified against its binary).
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
@@ -214,7 +214,7 @@ export const chatgptProvider: Provider<ChatGptCredentials> = {
       signal,
     });
     if (response.status === 401) throw new AuthExpiredError('ChatGPT rejected the access token');
-    if (!response.ok) throw new Error(`ChatGPT usage HTTP ${response.status}`);
+    if (!response.ok) throw httpError(`ChatGPT usage HTTP ${response.status}`, response);
     return parseChatGptUsage(await response.json());
   },
 };

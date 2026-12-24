@@ -1,5 +1,5 @@
 import { AuthExpiredError, BlockedError, severityForPercent, type Limit, type Provider, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, httpError } from './parsing.ts';
 
 // grok.com has no official usage API. These are the endpoints the grok.com web app itself calls;
 // paid plans share one weekly pool across Grok products, free accounts keep per-model query quotas.
@@ -168,7 +168,7 @@ function checkResponse(response: Response, what: string): void {
     throw new BlockedError(`Grok ${what} blocked by Cloudflare (HTTP ${response.status})`);
   }
   if (response.status === 401 || response.status === 403) throw new AuthExpiredError('Grok rejected the cookie');
-  throw new Error(`Grok ${what} HTTP ${response.status}`);
+  throw httpError(`Grok ${what} HTTP ${response.status}`, response);
 }
 
 function headers(credentials: GrokCredentials, extra: Record<string, string> = {}): Record<string, string> {

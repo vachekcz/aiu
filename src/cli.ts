@@ -9,11 +9,12 @@ import { withFileLock } from './lock.ts';
 import { pickAccount } from './picker.ts';
 import { accountEmail, activeAccounts, grokHomes, matchingAccounts, nativeProfiles } from './profiles.ts';
 import { providers as defaultProviders } from './providers/index.ts';
-import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
+import { colorMode, formatElapsed, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
+import { fileUsageCache, type UsageCache } from './usageCache.ts';
 import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
-import { pickAndSwitch, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
+import { pickAndSwitch, staleRows, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
 
@@ -21,6 +22,8 @@ import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO
 const SUPPORTED_PROVIDERS = Object.keys(defaultProviders).join('|');
 const FETCH_TIMEOUT_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 30_000;
+/** Space asks for limits at most this old, so several pickers cannot flood a provider with it. */
+const MANUAL_MAX_AGE_MS = 10_000;
 
 const USAGE = `Usage:
   aiu                              Open the account picker in a terminal
@@ -35,6 +38,7 @@ Picker
   Space        Load the limits again now
   Q / Esc      Quit without switching
   The picker loads the limits again every minute.
+  Runs share the loaded limits, so several of them do not add requests.
   Redirecting input or output makes plain aiu behave like aiu --print.
 
 Switch CLI profiles
@@ -68,6 +72,8 @@ export interface CliDeps extends SwitchDeps {
   deleteCredentials: (id: string) => Promise<void>;
   io: LoginIO;
   lock: typeof withFileLock;
+  /** Shares loaded limits between runs. */
+  usageCache?: UsageCache;
   tools: ToolDeps;
   grokHomes: typeof grokHomes;
   grokCli: (home: string, signal?: AbortSignal) => Promise<AccountUsage | null>;
@@ -114,6 +120,7 @@ const defaultDeps = (): CliDeps => ({
   color: colorMode(process.stdout, process.env),
   columns: process.stdout.isTTY ? process.stdout.columns : undefined,
   lock: withFileLock,
+  usageCache: fileUsageCache,
   tools: defaultToolDeps(),
   profiles: nativeProfiles,
   interactive: !!(process.stdin.isTTY && process.stdout.isTTY),
@@ -145,6 +152,8 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
       refreshTimeoutMs: REFRESH_TIMEOUT_MS,
       lock: deps.lock,
       signal: reload?.signal,
+      cache: deps.usageCache,
+      ...(reload?.manual ? { maxAgeMs: MANUAL_MAX_AGE_MS } : {}),
     }),
     Promise.all(homes.map(async (home, index): Promise<AccountUsage | null> => {
       try {
@@ -182,8 +191,9 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
     manualLogins.set(accountId(row.account), row.status === 'error' && row.hint ? row.hint : 'grok login');
   }
   const at = deps.now();
-  const fetchedAt = new Map(usages.map((usage) => [accountId(usage.account), at]));
-  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at };
+  const fetchedAt = new Map(usages.map((usage) =>
+    [accountId(usage.account), (usage.status === 'ok' && usage.fetchedAt) || at]));
+  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at, failed: staleRows(usages).length > 0 };
 }
 
 async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {
@@ -206,6 +216,11 @@ async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<
     );
   }
   deps.out(renderOverview(usages, now, { color: deps.color, width: deps.columns, tools, activeIds }));
+  for (const usage of usages) {
+    if (usage.status !== 'ok' || !usage.stale || !usage.fetchedAt) continue;
+    const age = formatElapsed(now.getTime() - usage.fetchedAt.getTime());
+    deps.err(`${accountId(usage.account)}: ${usage.stale}. Showing limits from ${age} ago.`);
+  }
   return 0;
 }
 
@@ -282,7 +297,10 @@ async function login(deps: CliDeps, providerName: string | undefined, name: stri
   const account: Account = { provider: provider.id, label: derived.label };
   const id = accountId(account);
   const isNew = !accounts.some((existing) => accountId(existing) === id);
-  await deps.lock(lockName(id), () => deps.saveCredentials(id, result.credentials));
+  await deps.lock(lockName(id), async () => {
+    await deps.saveCredentials(id, result.credentials);
+    await deps.usageCache?.remove(id);
+  });
   try {
     await deps.upsertAccount(result.identity ? { ...account, identity: result.identity } : account);
   } catch (error) {
@@ -332,6 +350,7 @@ async function reauthorize(deps: CliDeps, account: Account) {
       await deps.saveCredentials(id, result.credentials).catch(() => {
         throw new Error('Could not save the new login to Keychain.');
       });
+      await deps.usageCache?.remove(id);
     });
     // A completed Keychain write cannot be cancelled. Keep its limits, but stop before switching.
     return { usage: { account, status: 'ok' as const, ...snapshot }, cancelled: signal.aborted };
@@ -359,7 +378,10 @@ async function removeCommand(deps: CliDeps, id: string | undefined): Promise<num
   }
   // Credentials first: if the Keychain refuses, the account stays listed and `remove` can be retried.
   // Under the account lock, so an in-flight token refresh cannot write the secret back.
-  await deps.lock(lockName(id), () => deps.deleteCredentials(id));
+  await deps.lock(lockName(id), async () => {
+    await deps.deleteCredentials(id);
+    await deps.usageCache?.remove(id);
+  });
   await deps.removeAccount(id);
   deps.out(`Removed ${id}`);
   return 0;

@@ -26,6 +26,8 @@ export const REFRESH_INTERVAL_MS = 60_000;
 export interface Reload {
   signal: AbortSignal;
   activeIds: ReadonlySet<string>;
+  /** Space was pressed: the user wants newer limits than the timer settles for. */
+  manual: boolean;
 }
 
 export interface UsageState {
@@ -37,7 +39,18 @@ export interface UsageState {
   fetchedAt: ReadonlyMap<string, Date>;
   /** When the limits were last requested, successfully or not. */
   checkedAt: Date;
+  /** Some rows are old because newer limits could not be loaded. */
+  failed?: boolean;
 }
+
+/** Why some accounts show old limits, in one line. */
+export function refreshFailure(failures: string[]): string | undefined {
+  const [first] = failures;
+  return failures.length > 1 ? `Could not refresh ${failures.length} accounts. ${first}` : first && `Could not refresh ${first}`;
+}
+
+export const staleRows = (usages: AccountUsage[]): string[] =>
+  usages.flatMap((usage) => usage.status === 'ok' && usage.stale ? [`${accountId(usage.account)}: ${usage.stale}`] : []);
 
 /** When the oldest row on screen was fetched; the time of the last request when there is no row. */
 export function oldestFetch({ fetchedAt, checkedAt }: UsageState): Date {
@@ -62,12 +75,13 @@ export function mergeRefresh(previous: UsageState, fresh: UsageState): { state: 
       fetchedAt.set(id, previous.fetchedAt.get(id) ?? previous.checkedAt);
       return old;
     }
+    if (usage.status === 'ok' && usage.stale) failures.push(`${id}: ${usage.stale}`);
     fetchedAt.set(id, fresh.fetchedAt.get(id) ?? fresh.checkedAt);
     return usage;
   });
-  const [first] = failures;
-  const failure = failures.length > 1 ? `Could not refresh ${failures.length} accounts. ${first}` : first && `Could not refresh ${first}`;
-  return { state: { ...fresh, usages, tools: previous.tools, fetchedAt }, ...(failure ? { failure } : {}) };
+  const failure = refreshFailure(failures);
+  const state = { ...fresh, usages, tools: previous.tools, fetchedAt, failed: failures.length > 0 };
+  return { state, ...(failure ? { failure } : {}) };
 }
 
 function remaining(usage: AccountUsage): string {
@@ -128,6 +142,7 @@ const pickerData = (state: UsageState, failure?: string): PickerData => ({
   manualLogins: state.manualLogins,
   updatedAt: oldestFetch(state),
   checkedAt: state.checkedAt,
+  failed: state.failed ?? false,
   ...(failure ? { failure } : {}),
 });
 
@@ -135,10 +150,10 @@ export async function pickAndSwitch(
   deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize, reload?: (context: Reload) => Promise<UsageState>,
 ): Promise<number> {
   let selectedId: string | undefined;
-  let notice: string | undefined;
+  let notice = refreshFailure(staleRows(state.usages));
   /** Loads the limits again for the open picker and keeps `state` in step with what it shows. */
-  const load = reload && (async (signal: AbortSignal): Promise<PickerData> => {
-    const fresh = await reload({ signal, activeIds: state.activeIds });
+  const load = reload && (async (signal: AbortSignal, manual = false): Promise<PickerData> => {
+    const fresh = await reload({ signal, manual, activeIds: state.activeIds });
     // The picker closed meanwhile and aborted the requests, so these rows say nothing.
     if (signal.aborted) return pickerData(state);
     const merged = mergeRefresh(state, fresh);
@@ -147,7 +162,7 @@ export async function pickAndSwitch(
   });
   while (true) {
     const live = load && {
-      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, load,
+      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, failed: state.failed ?? false, load,
     };
     const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
       tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, ...(live ? { live } : {}),

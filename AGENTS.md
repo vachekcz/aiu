@@ -51,6 +51,9 @@ step of the hook in CI too, and the docs-only patterns of both in line.
   flight: the rotated token must still reach Keychain.
 - The picker's minute refresh asks only for the limits. It never runs the
   `claude`, `codex` or `grok` CLIs.
+- Runs share limits through `src/usageCache.ts`, under the per-account lock.
+  The file holds usage numbers only, never credentials, and failing to read or
+  write it never fails a row. Saving or deleting a login removes its entry.
 - One failing account renders as an error row; it never fails or hangs the
   whole command.
 - The renderer knows only the normalised `Limit`, never a provider's response

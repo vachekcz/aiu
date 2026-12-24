@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { offerShellSetup } from '../scripts/setup-shell.ts';
+import { confirm, offerShellSetup } from '../scripts/setup-shell.ts';
 
 let home: string;
 
@@ -24,6 +25,28 @@ function setup(env: NodeJS.ProcessEnv = {}) {
   };
 }
 
+describe('setup confirmation', () => {
+  it.each([
+    ['\n', false],
+    ['n\n', false],
+    ['yess\n', false],
+    ['y\n', true],
+    [' YES \n', true],
+  ])('answers %j with %s', async (typed, expected) => {
+    const input = new PassThrough();
+    const answer = confirm('Enable? ', input, new PassThrough());
+    input.write(typed);
+    expect(await answer).toBe(expected);
+  });
+
+  it('declines when the input closes without an answer', async () => {
+    const input = new PassThrough();
+    const answer = confirm('Enable? ', input, new PassThrough());
+    input.end();
+    expect(await answer).toBe(false);
+  });
+});
+
 describe('optional shell setup', () => {
   it('tells an unsupported shell how to enable switching and writes nothing', async () => {
     const options = setup({ SHELL: '/bin/fish' });
@@ -31,6 +54,13 @@ describe('optional shell setup', () => {
     expect(options.print).toHaveBeenCalledWith(expect.stringContaining('eval "$(aiu shell)"'));
     expect(options.confirm).not.toHaveBeenCalled();
     expect(await readdir(home)).toEqual([]);
+  });
+
+  it('does not blame the shell when the startup directory is unusable', async () => {
+    const options = setup({ ZDOTDIR: 'relative' });
+    expect(await offerShellSetup(options)).toBe(true);
+    expect(options.print).toHaveBeenCalledWith(expect.stringContaining('ZDOTDIR'));
+    expect(options.confirm).not.toHaveBeenCalled();
   });
 
   it('never waits for redirected input', async () => {
@@ -110,7 +140,7 @@ describe('optional shell setup', () => {
     const target = join(home, 'dotfiles');
     await writeFile(target, 'untouched');
     await symlink(target, join(home, '.zshrc'));
-    await offerShellSetup(setup());
+    expect(await offerShellSetup(setup())).toBe(false);
     expect(await readFile(target, 'utf8')).toBe('untouched');
   });
 
@@ -122,7 +152,7 @@ describe('optional shell setup', () => {
       await writeFile(file, 'changed');
       return true;
     });
-    await offerShellSetup(options);
+    expect(await offerShellSetup(options)).toBe(false);
     expect(await readFile(file, 'utf8')).toBe('changed');
   });
 });

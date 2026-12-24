@@ -71,8 +71,8 @@ clone. It uses your `SHELL` to choose a file.
 
 With your consent, setup appends a small block starting with `# aiu account switching`.
 It loads the function only when `aiu` is on PATH. Remove those two lines to disable it.
-Setup recognises the original manual `eval "$(aiu shell)"` line and skips existing
-integrations. If you manage your startup file through a symlink, add that line manually
+Setup skips a file that already has this block or a standalone `eval "$(aiu shell)"`
+line; it does not recognise other ways of loading the function. If you manage your startup file through a symlink, add that line manually
 after setting up your PATH. Without the function, a switch prints the command to apply
 manually and returns a nonzero exit code.
 

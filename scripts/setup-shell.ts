@@ -41,15 +41,17 @@ async function readStartupFile(path: string) {
   }
 }
 
-export async function offerShellSetup({ env, interactive, confirm, print }: SetupOptions): Promise<void> {
+export async function offerShellSetup({ env, interactive, confirm, print }: SetupOptions): Promise<boolean> {
   if (!interactive) {
     print('Run pnpm run setup:shell in an interactive terminal.');
-    return;
+    return true;
   }
   const path = startupFile(env);
   if (!path) {
-    print('Choose zsh or bash and run eval "$(aiu shell)" in your terminal.');
-    return;
+    print(['zsh', 'bash'].includes(basename(env.SHELL ?? ''))
+      ? 'Could not determine the startup file. Check HOME and ZDOTDIR.'
+      : 'Choose zsh or bash and run eval "$(aiu shell)" in your terminal.');
+    return true;
   }
 
   // After uninstall, the function can remain and Bash can cache the old executable path.
@@ -60,10 +62,10 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
     const before = await readStartupFile(path);
     if (before && enabled(before.contents, init)) {
       print(`aiu is already configured in ${path}.`);
-      return;
+      return true;
     }
     print(`To enable account switching, aiu can append this line to ${path}:\n  ${init}`);
-    if (!await confirm('Enable aiu in future terminals? [y/N] ')) return;
+    if (!await confirm('Enable aiu in future terminals? [y/N] ')) return true;
 
     const flags = constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
     const file = await open(path, before ? flags : flags | constants.O_CREAT | constants.O_EXCL, 0o600);
@@ -72,7 +74,7 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
       if (before && (current.ino !== before.stat.ino || current.dev !== before.stat.dev
         || current.size !== before.stat.size || current.mtimeMs !== before.stat.mtimeMs)) {
         print('The startup file changed. Run pnpm run setup:shell to try again.');
-        return;
+        return false;
       }
       await file.writeFile((before?.contents ? '\n' : '') + `# aiu account switching\n${init}\n`);
     } finally {
@@ -80,14 +82,20 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
     }
     print(`Added aiu to ${path}. Once aiu is on PATH, run eval "$(aiu shell)" in this terminal.`);
     if (bash) print('For Bash login shells, make sure your login file sources ~/.bashrc.');
+    return true;
   } catch {
     // A read-only or symlinked dotfile must not crash setup or expose its contents.
     print(`Could not configure ${path}. Add eval "$(aiu shell)" manually to enable switching.`);
+    return false;
   }
 }
 
-async function confirm(question: string): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+export async function confirm(
+  question: string,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+): Promise<boolean> {
+  const rl = createInterface({ input, output });
   const cancel = new AbortController();
   rl.once('SIGINT', () => cancel.abort());
   rl.once('close', () => cancel.abort());
@@ -103,10 +111,11 @@ async function confirm(question: string): Promise<boolean> {
 
 // pnpm hides the output of install scripts, so this runs only as an explicit step.
 if (import.meta.main) {
-  await offerShellSetup({
+  const succeeded = await offerShellSetup({
     env: process.env,
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-    confirm,
+    confirm: (question) => confirm(question),
     print: console.log,
   });
+  if (!succeeded) process.exitCode = 1;
 }

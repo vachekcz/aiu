@@ -42,6 +42,20 @@ describe('mergeRefresh', () => {
     expect(oldestFetch(merged)).toBe(LOADED);
   });
 
+  it('reports limits that another run could not renew as a failed refresh', () => {
+    const row = { ...ok('claude', 'work', [week(30, 24)]), fetchedAt: LOADED, stale: 'Claude usage HTTP 429' };
+    const fresh = state([row], LATER, { fetchedAt: new Map([['claude/work', LOADED]]) });
+    const { state: merged, failure } = mergeRefresh(state([row], LOADED), fresh);
+    expect(failure).toBe('Could not refresh claude/work: Claude usage HTTP 429');
+    expect(merged.failedIds).toEqual(new Set(['claude/work']));
+    expect(merged.fetchedAt.get('claude/work')).toBe(LOADED);
+  });
+
+  it('does not call younger shared limits a failed refresh', () => {
+    const fresh = state([ok('claude', 'work', [week(30, 24)])], LATER, { fetchedAt: new Map([['claude/work', LOADED]]) });
+    expect(mergeRefresh(state([ok('claude', 'work', [week(30, 24)])], LOADED), fresh).state.failedIds).toEqual(new Set());
+  });
+
   it('counts the accounts when several requests failed', () => {
     const previous = state([ok('claude', 'work', [week(30, 24)]), ok('chatgpt', 'pro', [week(10, 24)])], LOADED);
     const fresh = state([failed('claude', 'work', 'Timed out'), failed('chatgpt', 'pro', 'Unavailable (blocked)')], LATER);

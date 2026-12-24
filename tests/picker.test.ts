@@ -412,7 +412,7 @@ describe('live refresh', () => {
     await vi.advanceTimersByTimeAsync(59_000);
     expect(load).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(load).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(load).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), false);
     expect(tty.screen()).toMatch(/╭─ Use now ─+ Refreshing… ─╮$/);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(tty.readOutput()).toBe('');
@@ -463,6 +463,33 @@ describe('live refresh', () => {
     expect(load).toHaveBeenCalledTimes(2);
     tty.input.write('q');
     await picking;
+  });
+
+  it('tells the load whether Space or the timer asked for it', async () => {
+    const tty = terminal();
+    const load = vi.fn<Load>(async () => loaded(accounts));
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    tty.input.write(' ');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load.mock.calls.map(([, manual]) => manual)).toEqual([false, true]);
+    tty.input.write('q');
+    await picking;
+  });
+
+  it('drops the failure it opened with once a load succeeds', async () => {
+    const tty = terminal();
+    const load = vi.fn<Load>(async () => loaded(accounts));
+    const live = { ...liveWith(load), failure: 'Could not refresh claude/work: Claude usage HTTP 429' };
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live });
+    expect(tty.screen()).toContain('Could not refresh claude/work');
+    await vi.advanceTimersByTimeAsync(60_000);
+    tty.output.emit('resize');
+    const recovered = tty.readOutput();
+    tty.input.write('q');
+    await picking;
+    expect(recovered.slice(recovered.lastIndexOf('╭─ Use now'))).not.toContain('Could not refresh');
   });
 
   it('ignores Space for two seconds after a failed load too', async () => {

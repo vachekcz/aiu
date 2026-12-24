@@ -6,6 +6,7 @@ import { main, type CliDeps } from '../src/cli.ts';
 import { pickAccount, type PickerData } from '../src/picker.ts';
 import { terminal } from './helpers/terminal.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
+import { fileUsageCache } from '../src/usageCache.ts';
 import { accountId, AuthExpiredError, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
 import { fakeToolDeps, latestVersions, type FakeToolState } from './helpers/tools.ts';
 import { usageBuilders } from './helpers/usage.ts';
@@ -133,6 +134,85 @@ describe('aiu', () => {
       accounts: [],
       recommendation: { providers: [], models: [], plan: [] },
       tools: [],
+    });
+  });
+
+  describe('with the shared usage cache', () => {
+    const cached = () => ({ ...deps(), usageCache: fileUsageCache });
+    const stored = async () => (await fileUsageCache.read('claude/personal')).last;
+
+    beforeEach(() => {
+      accounts = [{ provider: 'claude', label: 'personal' }];
+      credentials.set('claude/personal', { token: 't' });
+    });
+
+    it('asks the provider once for two runs', async () => {
+      const fetchUsage = vi.fn(fakeProvider.fetchUsage);
+      const shared = { ...cached(), providers: { claude: { ...(fakeProvider as Provider<unknown>), fetchUsage } } };
+      await main(['--print'], shared);
+      await main(['--print'], shared);
+      expect(fetchUsage).toHaveBeenCalledOnce();
+    });
+
+    it('says on stderr that limits are old', async () => {
+      await fileUsageCache.write('claude/personal', {
+        last: { snapshot: { limits: [] }, fetchedAt: new Date(NOW.getTime() - 180_000) },
+        blocked: { until: new Date(NOW.getTime() + 60_000), strikes: 1, message: 'Claude usage HTTP 429' },
+      });
+      await main(['--print'], cached());
+      expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
+    });
+
+    /** An account known by the fake provider's identity whose limits are 3 minutes old and rate limited. */
+    const rateLimitedAccount = async (percent = 10) => {
+      const { identity } = await fakeProvider.login(io);
+      accounts = [{ provider: 'claude', label: 'personal', identity }];
+      await fileUsageCache.write('claude/personal', {
+        last: {
+          snapshot: { limits: [{ label: 'Week', kind: 'weekly', percent, resetsAt: new Date(NOW.getTime() + 3_600_000), severity: 'normal' }] },
+          fetchedAt: new Date(NOW.getTime() - 180_000),
+        },
+        blocked: { until: new Date(NOW.getTime() + 60_000), strikes: 1, message: 'Claude usage HTTP 429' },
+      });
+      return identity!;
+    };
+
+    it.each([
+      ['a direct switch', ['switch', 'claude/personal']],
+      ['--auto', ['switch', '--auto']],
+    ])('says that limits are old on %s', async (_name, argv) => {
+      const identity = await rateLimitedAccount();
+      const profiles = { email: async () => identity, login: async () => undefined };
+      await main(argv, { ...cached(), profiles });
+      expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
+    });
+
+    it('says that limits are old when --auto skips a service because of them', async () => {
+      await rateLimitedAccount(100);
+      await main(['switch', '--auto'], cached());
+      expect(stdout).toContain('claude: skipped (limits exhausted)');
+      expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
+    });
+
+    it('no longer reports a failed refresh after the only old row is reauthorized', async () => {
+      await rateLimitedAccount();
+      const seen: (boolean | undefined)[] = [];
+      const pick: typeof pickAccount = async (_usages, _active, _now, _color, options) => {
+        seen.push(options?.live?.failed);
+        return seen.length === 1 ? { action: 'reauthorize', id: 'claude/personal' } : null;
+      };
+      expect(await main([], { ...cached(), interactive: true, pick })).toBe(0);
+      expect(seen).toEqual([true, false]);
+    });
+
+    it.each([
+      ['login', ['login', 'claude', '--name', 'personal']],
+      ['remove', ['remove', 'claude/personal']],
+    ])('forgets the limits of an account on %s', async (_name, argv) => {
+      await main(['--print'], cached());
+      expect(await stored()).toBeDefined();
+      expect(await main(argv, cached())).toBe(0);
+      expect(await stored()).toBeUndefined();
     });
   });
 

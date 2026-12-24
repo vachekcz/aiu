@@ -751,6 +751,7 @@ export function renderJson(usages: AccountUsage[], now: Date, tools: ToolStatus[
     return {
       ...base,
       ...(usage.plan ? { plan: usage.plan } : {}),
+      ...(usage.stale ? { stale: usage.stale, fetchedAt: usage.fetchedAt?.toISOString() } : {}),
       limits: usage.limits.map((limit) => ({
         label: limit.label,
         ...(limit.kind ? { kind: limit.kind } : {}),

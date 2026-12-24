@@ -26,6 +26,8 @@ export interface GrokCliDeps {
   timeoutMs: number;
   /** Overrides GROK_CLI_CHAT_PROXY_BASE_URL and the default proxy. */
   baseUrl?: string;
+  /** The caller gave up: aborts the requests. */
+  signal?: AbortSignal;
 }
 
 interface CliSession {
@@ -233,7 +235,8 @@ function proxyBase(deps: GrokCliDeps): string {
 
 async function fetchUsage(token: string, deps: GrokCliDeps): Promise<UsageSnapshot> {
   const base = proxyBase(deps);
-  const signal = AbortSignal.timeout(deps.timeoutMs);
+  const timeout = AbortSignal.timeout(deps.timeoutMs);
+  const signal = deps.signal ? AbortSignal.any([timeout, deps.signal]) : timeout;
   const version = await clientVersion(deps.home);
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,

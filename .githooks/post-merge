@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Post-merge: after a `git pull` (a merge or fast-forward, also with
 # pull.rebase=true when there are no local commits) reinstall dependencies when
-# package-lock.json changed, so the linked `aiu` never runs on stale
+# pnpm-lock.yaml changed, so the linked `aiu` never runs on stale
 # node_modules. Git ignores this hook's exit status; a failed install only
 # prints a warning. HOOK_SKIP=1 skips it, like the pre-push hook.
 
@@ -13,11 +13,20 @@ fi
 
 # ORIG_HEAD is where the branch was before the merge.
 git rev-parse -q --verify ORIG_HEAD >/dev/null || exit 0
-if git diff --quiet ORIG_HEAD HEAD -- package-lock.json; then
+if git diff --quiet ORIG_HEAD HEAD -- pnpm-lock.yaml; then
   exit 0
 fi
 
-echo "package-lock.json changed — running npm ci…"
-if ! AIU_SKIP_SHELL_SETUP=1 npm ci; then
-  echo "⚠ npm ci failed; run it by hand." >&2
+# The pull that brings in the switch from npm lands here with a node_modules
+# that npm built (npm leaves .package-lock.json in it). pnpm would link its own
+# packages next to npm's hoisted ones and keep those, so start clean. Not
+# without pnpm: a failed install must not also cost the old node_modules.
+if [ -f node_modules/.package-lock.json ] && command -v pnpm >/dev/null 2>&1; then
+  echo "node_modules was built by npm — removing it first…"
+  rm -rf node_modules
+fi
+
+echo "pnpm-lock.yaml changed — running pnpm install --frozen-lockfile…"
+if ! pnpm install --frozen-lockfile; then
+  echo "⚠ pnpm install --frozen-lockfile failed; run it by hand." >&2
 fi

@@ -4,6 +4,7 @@
   "description": "Track Claude, ChatGPT and Grok usage limits and switch CLI profiles on macOS",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
   "bin": {
     "aiu": "./src/cli.ts"
   },
@@ -21,8 +22,8 @@
     "postinstall": "if [ -f scripts/setup-hooks.sh ]; then bash scripts/setup-hooks.sh; fi && if [ -f scripts/setup-shell.ts ]; then node scripts/setup-shell.ts; fi"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.5",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

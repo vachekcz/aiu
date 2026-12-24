@@ -3,7 +3,7 @@
 Which test levels this CLI requires, and which it leaves out on purpose.
 How to run them is in [AGENTS.md](../AGENTS.md#commands).
 
-**Reviewed:** 2026-12-12 · **Applies to:** main
+**Reviewed:** 2026-12-23 · **Applies to:** main
 
 ## Layers
 
@@ -25,15 +25,15 @@ A required level has a gate in CI. A check that runs only on a laptop does not c
 | Level | Required? | Why | CI gate | Command |
 |---|---|---|---|---|
 | Lint + format | no | see exceptions | | |
-| Typecheck | yes | TypeScript | Typecheck | `npm run typecheck` |
-| Unit | yes | parsing, recommendation, rendering, OAuth, Keychain | Unit Tests | `npm test` |
+| Typecheck | yes | TypeScript | Typecheck | `pnpm run typecheck` |
+| Unit | yes | parsing, recommendation, rendering, OAuth, Keychain | Unit Tests | `pnpm test` |
 | Integration (API + DB) | no | no server and no database | | |
 | E2E (Playwright) | no | no UI | | |
 | Migration check | no | no schema | | |
-| Dependency audit | yes | dependencies | Typecheck | `npm audit --omit=dev` |
-| Doc links | yes | Markdown under `docs/` | Doc links | `npm run docs:links` |
+| Dependency audit | yes | dependencies | Typecheck | `pnpm audit --prod` |
+| Doc links | yes | Markdown under `docs/` | Doc links | `pnpm run docs:links` |
 | Smoke after deploy | no | no production deploy | | |
-| Visual check | no | README images are regenerated and asserted by a unit test | Unit Tests | `npm run docs:examples` |
+| Visual check | no | README images are regenerated and asserted by a unit test | Unit Tests | `pnpm run docs:examples` |
 
 **Coverage target:** no number. Each behavior has a regression test at the lowest level that can see it.
 
@@ -41,7 +41,7 @@ A required level has a gate in CI. A check that runs only on a laptop does not c
 
 - **Unit.** Parsing, the burn order, rendering, CLI arguments, OAuth PKCE, Keychain argument shapes. A provider change gets a fixture in `tests/fixtures/` and a parser test. No live HTTP.
 - **Keychain.** `tests/store/keychain.test.ts` talks to the real `security` tool. That is why the unit job runs on macOS. It is still a unit test, not a separate layer.
-- **README images.** `tests/readme-examples.test.ts` checks the committed SVGs. Redraw them with `npm run docs:examples` in the same change.
+- **README images.** `tests/readme-examples.test.ts` checks the committed SVGs. Redraw them with `pnpm run docs:examples` in the same change.
 
 ## When E2E is required
 

@@ -1,4 +1,4 @@
-import type { pickAccount, PickerAction } from './picker.ts';
+import type { pickAccount, PickerAction, PickerData } from './picker.ts';
 import { findProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
 import type { ColorMode } from './render.ts';
@@ -17,11 +17,57 @@ export interface SwitchDeps {
   err: (text: string) => void;
 }
 
+export const REFRESH_INTERVAL_MS = 60_000;
+
+/**
+ * A reload for the open picker asks only for the limits. Which profile is active and the tool versions
+ * come from the CLIs themselves, which is too slow to repeat every minute, so those are reused.
+ */
+export interface Reload {
+  signal: AbortSignal;
+  activeIds: ReadonlySet<string>;
+}
+
 export interface UsageState {
   usages: AccountUsage[];
   activeIds: ReadonlySet<string>;
   tools: ToolStatus[];
   manualLogins: ReadonlyMap<string, string>;
+  /** When each row was fetched. A refresh that fails for a row leaves its older time. */
+  fetchedAt: ReadonlyMap<string, Date>;
+  /** When the limits were last requested, successfully or not. */
+  checkedAt: Date;
+}
+
+/** When the oldest row on screen was fetched; the time of the last request when there is no row. */
+export function oldestFetch({ fetchedAt, checkedAt }: UsageState): Date {
+  const times = [...fetchedAt.values()];
+  return times.length ? times.reduce((oldest, at) => (at < oldest ? at : oldest)) : checkedAt;
+}
+
+/**
+ * The state after a refresh. New rows win, except that a row with limits survives an error that does not
+ * ask for a login: a network blip neither wipes the numbers nor reshuffles the recommendation.
+ * The tools were only checked by the first load, so they stay.
+ */
+export function mergeRefresh(previous: UsageState, fresh: UsageState): { state: UsageState; failure?: string } {
+  const before = new Map(previous.usages.map((usage) => [accountId(usage.account), usage]));
+  const failures: string[] = [];
+  const fetchedAt = new Map<string, Date>();
+  const usages = fresh.usages.map((usage) => {
+    const id = accountId(usage.account);
+    const old = before.get(id);
+    if (usage.status === 'error' && !usage.loginRequired && old?.status === 'ok') {
+      failures.push(`${id}: ${usage.message}`);
+      fetchedAt.set(id, previous.fetchedAt.get(id) ?? previous.checkedAt);
+      return old;
+    }
+    fetchedAt.set(id, fresh.fetchedAt.get(id) ?? fresh.checkedAt);
+    return usage;
+  });
+  const [first] = failures;
+  const failure = failures.length > 1 ? `Could not refresh ${failures.length} accounts. ${first}` : first && `Could not refresh ${first}`;
+  return { state: { ...fresh, usages, tools: previous.tools, fetchedAt }, ...(failure ? { failure } : {}) };
 }
 
 function remaining(usage: AccountUsage): string {
@@ -54,6 +100,7 @@ async function selectAccount(
     if (!allowLogin) throw new Error(`Login required. Run in a terminal: aiu switch ${id}`);
     const { usage: updated, cancelled } = await reauthorize(account);
     state.usages = usages.map((row) => row === target ? updated : row);
+    state.fetchedAt = new Map(state.fetchedAt).set(id, deps.now());
     if (cancelled) throw new Error('Usage login saved. Action cancelled before switching profiles.');
     target = updated;
     if (action === 'reauthorize') return 'renewed';
@@ -75,12 +122,35 @@ async function selectAccount(
 
 const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessions keep their profile.';
 
-export async function pickAndSwitch(deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize): Promise<number> {
+const pickerData = (state: UsageState, failure?: string): PickerData => ({
+  usages: state.usages,
+  activeIds: state.activeIds,
+  manualLogins: state.manualLogins,
+  updatedAt: oldestFetch(state),
+  checkedAt: state.checkedAt,
+  ...(failure ? { failure } : {}),
+});
+
+export async function pickAndSwitch(
+  deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize, reload?: (context: Reload) => Promise<UsageState>,
+): Promise<number> {
   let selectedId: string | undefined;
   let notice: string | undefined;
+  /** Loads the limits again for the open picker and keeps `state` in step with what it shows. */
+  const load = reload && (async (signal: AbortSignal): Promise<PickerData> => {
+    const fresh = await reload({ signal, activeIds: state.activeIds });
+    // The picker closed meanwhile and aborted the requests, so these rows say nothing.
+    if (signal.aborted) return pickerData(state);
+    const merged = mergeRefresh(state, fresh);
+    Object.assign(state, merged.state);
+    return pickerData(state, merged.failure);
+  });
   while (true) {
+    const live = load && {
+      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, load,
+    };
     const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
-      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice,
+      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, ...(live ? { live } : {}),
     });
     if (!choice) return 0;
     selectedId = choice.id;
@@ -100,7 +170,7 @@ export async function pickAndSwitch(deps: SwitchDeps, state: UsageState, reautho
 
 export async function switchCommand(
   deps: SwitchDeps, argument: string | undefined, auto: boolean,
-  load: (provider: ProviderId | undefined, includeTools: boolean) => Promise<UsageState>,
+  load: (provider: ProviderId | undefined, includeTools: boolean, reload?: Reload) => Promise<UsageState>,
   reauthorize: Reauthorize,
 ): Promise<number> {
   const [name, label, ...extra] = argument?.split('/') ?? [];
@@ -121,7 +191,7 @@ export async function switchCommand(
     deps.err(`No accounts yet. Add one with: ${login}`);
     return 1;
   }
-  if (!auto && !label) return pickAndSwitch(deps, state, reauthorize);
+  if (!auto && !label) return pickAndSwitch(deps, state, reauthorize, (reload) => load(provider, false, reload));
   const targets: string[] = [];
   if (auto) {
     const advice = recommend(usages, deps.now()).providers;

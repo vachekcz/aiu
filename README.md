@@ -4,45 +4,51 @@ See how much time and usage you have left on **Claude, ChatGPT/Codex and Grok**.
 `aiu` recommends an account for each service and lets you switch CLI profiles from
 the same terminal window. It runs on macOS and uses your subscription logins.
 
-![Interactive aiu picker with a cursor on the recommended Claude account, a check mark on the active profile and keyboard shortcuts below the table](docs/examples/picker.svg)
+![Interactive aiu picker with a cursor on the recommended Claude account, a check mark on the active profile, the age of the limits in the top border and keyboard shortcuts below the table](docs/examples/picker.svg)
 
 [Quick start](#quick-start) · [Switch CLI profiles](#switch-cli-profiles) · [Usage logins](#usage-logins) · [Read the overview](#read-the-overview) · [CLI tool versions](#cli-tool-versions)
 
 ## Quick start
 
-Install with Node.js 24.2 or later on macOS. In an interactive terminal, `npm ci`
-offers to enable account switching for future zsh or bash sessions. It shows
-the target file and the line it would append. Type **y** to accept or press
-**Enter** to leave your shell settings unchanged.
+Install with Node.js 24.2 or later and [pnpm](https://pnpm.io/installation) 10 or later on macOS.
 
 ```bash
 git clone https://github.com/vachekcz/aiu.git
 cd aiu
-npm ci
+pnpm install --frozen-lockfile
+pnpm add --global .
 ```
 
-Once installation finishes, link the command and enable switching in this terminal.
-You can skip the second line if you only want to read usage.
-
-```bash
-npm link
-eval "$(aiu shell)"
-```
+If pnpm reports that its global bin directory is not in `PATH`, run `pnpm setup` and the `source`
+command it prints (or open a new terminal and `cd` back into the clone), then run
+`pnpm add --global .` again.
 
 Sign in to the services you use. For Grok, `aiu` automatically includes a signed-in Grok CLI.
 
 ```bash
 aiu login claude           # Sign in online and paste the code
 aiu login chatgpt          # The browser returns to aiu automatically
+eval "$(aiu shell)"        # Enable switching in this zsh or bash terminal
 aiu                        # Open the interactive overview
 ```
+
+To enable switching in future terminals too, run `pnpm run setup:shell` from the clone. It shows
+the file and the line it would append, and changes nothing unless you answer **y**.
 
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Move between accounts, including expired logins. |
 | Enter | Switch to the selected CLI profile. Renew an expired usage login first when supported. |
 | R | Renew the selected usage login and update its limits without switching profiles. |
+| Space | Load the limits again now. Ignored for two seconds after a load. |
 | Q / Esc / Ctrl+C | Leave the picker without switching. |
+
+The picker loads the limits again every minute. Its top border shows how old they are and when the
+next load is due: `Updated 24s ago · refresh in 36s`. When a load fails for an account, that account
+keeps its last limits and the border reads `Refresh failed · data 3m 12s old · retry in 48s`; an
+expired login replaces the row, as it does at start. A load reads the usage endpoints and sends
+nothing to a model. The Claude and Codex active marks and the tool versions are checked once,
+when `aiu` starts.
 
 **Just want the table?** Run `aiu -p` or `aiu --print`. For scripts, use `aiu --json`.
 Plain `aiu` also prints once and exits when input or output is redirected. Run `aiu --help`
@@ -55,8 +61,8 @@ Run `eval "$(aiu shell)"` again in any open terminal that has an older shell fun
 ## Switch CLI profiles
 
 `eval "$(aiu shell)"` defines a function in the current zsh or bash session. To
-enable it for future terminals after installation, run `npm run setup:shell`
-from the root of the clone. The installer uses your `SHELL` to choose a file.
+enable it for future terminals, run `pnpm run setup:shell` from the root of the
+clone. It uses your `SHELL` to choose a file.
 
 | Shell | Startup file |
 | --- | --- |
@@ -67,11 +73,8 @@ With your consent, setup appends a small block starting with `# aiu account swit
 It loads the function only when `aiu` is on PATH. Remove those two lines to disable it.
 Setup recognises the original manual `eval "$(aiu shell)"` line and skips existing
 integrations. If you manage your startup file through a symlink, add that line manually
-after setting up your PATH.
-
-Use `AIU_SKIP_SHELL_SETUP=1 npm ci` to skip the prompt. CI, redirected installs and
-the automatic post-merge install skip it as well. Without the function, a switch
-prints the command to apply manually and returns a nonzero exit code.
+after setting up your PATH. Without the function, a switch prints the command to apply
+manually and returns a nonzero exit code.
 
 ```bash
 aiu                        # Pick across all services (also aiu switch)
@@ -173,8 +176,9 @@ which account frees up first and when, if known.
 (unknown dates come last) so less allowance goes unused. It skips accounts whose
 5h or weekly limit is used up and accounts that report neither limit. Accounts with less than 10 % of
 their 5h window left come last, because they would stop again within minutes, and accounts without a
-weekly limit come after those with one. When an account due earlier is only waiting for its 5h window,
-the line says when to switch back to it.
+weekly limit come after those with one. For an account due earlier, `Use now` suggests switching
+back when its 5h window reopens. It skips that suggestion if the wait leaves less than a minute
+before the weekly reset.
 
 `Accounts` groups accounts by service and orders them by reset time. Grok accounts
 with a monthly allowance show `Month` in place of `Week`. In `aiu -p`,
@@ -193,10 +197,13 @@ login commands too long for the frame appear below it so you can copy the entire
   limit for that column.
 - **Model columns** show individual limits. For a used-up model, `✗ used` means it resets
   with the weekly allowance. A countdown gives a separate reset time and `✗ unknown` means
-  the time is unavailable. `Fable first` marks the first account with room for Fable.
+  the time is unavailable. `Fable first` marks the first account with room for Fable. It skips
+  blocked accounts with less than a minute to use the allowance after the block ends.
 - **Burn** shows how much allowance remains for the period. The colour reflects the hourly pace
-  needed to spend it before the reset. The note shows that pace from 1.5 %/h. For Grok,
-  the note instead shows the breakdown by product.
+  needed to spend it before the reset, excluding time blocked by a full 5h window. The note shows
+  that pace from 1.5 %/h. If the 5h window reopens at or after the reset, `will lapse unused`
+  appears beside the remaining percentage. If only seconds remain, the note reads
+  `<1m to use it`. Grok can also show the breakdown by product.
 
 Terminals that report `COLORTERM=truecolor` or `24bit` use the colours shown here.
 For a light background, try `COLORTERM= aiu` to use your terminal's palette.
@@ -204,7 +211,7 @@ Set `NO_COLOR=1` or pipe the output to disable colours.
 
 ### What it shows in other situations
 
-The images below are the real output for made-up accounts, rendered by `npm run docs:examples`.
+The images below are the real output for made-up accounts, rendered by `pnpm run docs:examples`.
 
 **The account due first has a full 5h window.** It keeps its place in the order, marked `‖` with the
 time its window frees up. `★` moves to the next account, and `Use now` says when to switch back.
@@ -278,18 +285,18 @@ The usage endpoints are unofficial and may change without notice.
 ## Development
 
 ```bash
-npm test
-npm run typecheck
-npm run docs:links
-npm run docs:examples     # Regenerate the README images after output changes
+pnpm test
+pnpm run typecheck
+pnpm run docs:links
+pnpm run docs:examples    # Regenerate the README images after output changes
 ```
 
-`npm run docs:links` checks relative links under `docs/`. It skips `docs/superpowers/`.
-CI also runs `npm audit --omit=dev`. The pre-push hook does not, because the audit calls the npm registry.
+`pnpm run docs:links` checks relative links under `docs/`. It skips `docs/superpowers/`.
+CI also runs `pnpm audit --prod`. The pre-push hook does not, because the audit calls the npm registry.
 
-`npm ci` wires two Git hooks (`HOOK_SKIP=1` skips either):
+`pnpm install --frozen-lockfile` wires two Git hooks (`HOOK_SKIP=1` skips either):
 
 - pre-push runs the typecheck and tests before a push that changes code. CI runs the same checks on
   every PR that changes code.
-- post-merge runs `npm ci` after a `git pull` that changes `package-lock.json`, so the linked `aiu`
-  keeps working after an update.
+- post-merge runs `pnpm install --frozen-lockfile` after a `git pull` that changes `pnpm-lock.yaml`,
+  so the linked `aiu` keeps working after an update.

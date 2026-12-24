@@ -13,7 +13,7 @@ import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome
 import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
-import { pickAndSwitch, switchCommand, type SwitchDeps, type UsageState } from './switch.ts';
+import { pickAndSwitch, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
 
@@ -32,7 +32,9 @@ Picker
   ↑ / ↓        Move between accounts     ✓ Active   ★ Recommended
   Enter        Switch profiles, renewing an expired usage login if possible
   R            Renew the selected usage login without switching
+  Space        Load the limits again now
   Q / Esc      Quit without switching
+  The picker loads the limits again every minute.
   Redirecting input or output makes plain aiu behave like aiu --print.
 
 Switch CLI profiles
@@ -68,7 +70,7 @@ export interface CliDeps extends SwitchDeps {
   lock: typeof withFileLock;
   tools: ToolDeps;
   grokHomes: typeof grokHomes;
-  grokCli: (home: string) => Promise<AccountUsage | null>;
+  grokCli: (home: string, signal?: AbortSignal) => Promise<AccountUsage | null>;
 }
 
 const terminalIO: LoginIO = {
@@ -118,19 +120,21 @@ const defaultDeps = (): CliDeps => ({
   pick: pickAccount,
   apply: applyHome,
   grokHomes,
-  grokCli: (home) =>
+  grokCli: (home, signal) =>
     collectGrokCliUsage({
       home,
       fetch: (input, init) => fetch(input, init),
       timeoutMs: FETCH_TIMEOUT_MS,
+      signal,
     }),
 });
 
-async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = true): Promise<UsageState> {
+async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = true, reload?: Reload): Promise<UsageState> {
   const tool = provider === 'chatgpt' ? 'codex' : provider;
   const versions = includeTools ? inspectTools(deps.tools, { only: tool ? [tool] : undefined }).catch(() => []) : [];
   const accounts = (await deps.listAccounts()).filter((account) => !provider || account.provider === provider);
   const homes = !provider || provider === 'grok' ? await deps.grokHomes().catch(() => []) : [];
+  const withProfile = accounts.filter((account) => account.provider !== 'grok');
   const [stored, grok, activeIds, tools] = await Promise.all([
     collectUsage(accounts, {
       providers: deps.providers,
@@ -140,10 +144,11 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
       timeoutMs: FETCH_TIMEOUT_MS,
       refreshTimeoutMs: REFRESH_TIMEOUT_MS,
       lock: deps.lock,
+      signal: reload?.signal,
     }),
     Promise.all(homes.map(async (home, index): Promise<AccountUsage | null> => {
       try {
-        const row = await deps.grokCli(home);
+        const row = await deps.grokCli(home, reload?.signal);
         // Only the first profile is active. A bare grok login would replace that profile's login.
         if (index > 0 && row?.status === 'error' && row.loginRequired) {
           return { ...row, hint: `GROK_HOME=${quoteProfilePath(home)} grok login` };
@@ -157,7 +162,9 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
         };
       }
     })),
-    activeAccounts(accounts.filter((account) => account.provider !== 'grok'), deps.profiles),
+    reload
+      ? new Set(withProfile.map(accountId).filter((id) => reload.activeIds.has(id)))
+      : activeAccounts(withProfile, deps.profiles),
     versions,
   ]);
   const usages = grok.reduce(mergeGrokCliUsage, stored);
@@ -174,7 +181,9 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
     if (!row || manualLogins.has(accountId(row.account))) continue;
     manualLogins.set(accountId(row.account), row.status === 'error' && row.hint ? row.hint : 'grok login');
   }
-  return { usages, activeIds, tools, manualLogins };
+  const at = deps.now();
+  const fetchedAt = new Map(usages.map((usage) => [accountId(usage.account), at]));
+  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at };
 }
 
 async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {
@@ -191,7 +200,11 @@ async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<
     if (toolsSection) deps.out(`\n${toolsSection}`);
     return 0;
   }
-  if (deps.interactive && !print) return pickAndSwitch(deps, state, (account) => reauthorize(deps, account));
+  if (deps.interactive && !print) {
+    return pickAndSwitch(
+      deps, state, (account) => reauthorize(deps, account), (reload) => loadUsage(deps, undefined, false, reload),
+    );
+  }
   deps.out(renderOverview(usages, now, { color: deps.color, width: deps.columns, tools, activeIds }));
   return 0;
 }
@@ -412,7 +425,7 @@ export async function main(argv: string[], overrides: Partial<CliDeps> = {}): Pr
       case 'switch':
         return await switchCommand(
           deps, argument, !!values.auto,
-          (provider, includeTools) => loadUsage(deps, provider, includeTools),
+          (provider, includeTools, reload) => loadUsage(deps, provider, includeTools, reload),
           (account) => reauthorize(deps, account),
         );
       case 'remove':

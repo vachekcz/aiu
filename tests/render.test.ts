@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { colorMode, formatCountdown, renderJson, renderOverview, renderTools, renderUpdateOutcome, TRUECOLOR_PALETTE } from '../src/render.ts';
+import {
+  colorMode,
+  formatCountdown,
+  formatElapsed,
+  layoutOverview,
+  renderJson,
+  renderOverview,
+  renderPicker,
+  renderTools,
+  renderUpdateOutcome,
+  TRUECOLOR_PALETTE,
+  type ColorMode,
+  type RefreshStatus,
+} from '../src/render.ts';
 import type { ToolStatus } from '../src/tools.ts';
 import type { AccountUsage, Limit } from '../src/types.ts';
 import { usageBuilders } from './helpers/usage.ts';
@@ -228,6 +241,48 @@ describe('renderOverview', () => {
     expect(lines[2]).toMatch(/^ {2}★ later/);
   });
 
+  it.each([179, 180])('shows unused allowance when the 5h window reopens at minute %i and the week resets at 179', (minute) => {
+    const output = plain([
+      claude('blocked', [session(100, minute / 60), week(66, 179 / 60), fable(10, 179 / 60)]),
+      claude('spare', [week(54, 92), fable(10, 92)]),
+    ]);
+    expect(output).toMatch(/‖ blocked .*2h 59m +34 % +will lapse unused · 5h back/);
+    expect(output).not.toContain('needs');
+    expect(output).not.toContain('back to blocked');
+    expect(output).toMatch(/★ spare .*Fable first/);
+  });
+
+  it('distinguishes a few usable seconds from no time and suggests the next useful switch', () => {
+    const output = plain([
+      claude('brief', [session(100, 3 - 15 / 3600), week(66, 3), fable(10, 3)]),
+      claude('soon', [session(100, 3), week(66, 5), fable(100, 5)]),
+      claude('spare', [week(54, 92), fable(10, 92)]),
+    ]);
+    expect(output).toMatch(/brief .*34 % +<1m to use it/);
+    expect(output).not.toMatch(/brief .*needs|will lapse unused/);
+    expect(output).toContain('back to soon in 3h 0m');
+    expect(output).toContain('5h back in 3h 0m · needs 17.0 %/h');
+    expect(output).toMatch(/★ spare .*Fable first/);
+  });
+
+  it('still computes the pace and suggests switching with exactly one full minute to spend', () => {
+    const output = plain([claude('soon', [session(100, 179 / 60), week(99, 3)]), claude('spare', [week(54, 92)])]);
+    expect(output).toContain('back to soon in 2h 59m');
+    expect(output).toContain('needs 60.0 %/h');
+  });
+
+  it('counts time still usable on a low session without suggesting a return after the deadline', () => {
+    const output = plain([claude('low', [session(93, 3), week(66, 3)]), claude('spare', [week(54, 92)])]);
+    expect(output).toContain('5h 7 % left · needs 11.3 %/h');
+    expect(output).not.toContain('back to low');
+  });
+
+  it('does not guess how much time is usable when the full session has no reset time', () => {
+    const output = plain([claude('unknown', [session(100, null), week(66, 3)])]);
+    expect(output).toContain('5h used up');
+    expect(output).not.toMatch(/needs|will lapse unused/);
+  });
+
   it('marks an account with under 10 % of its 5h window left as waiting', () => {
     const output = plain([claude('low', [session(93, 1), week(50, 20)]), claude('roomy', [session(10, 1), week(50, 40)])]);
     expect(output).toContain('‖ low');
@@ -333,6 +388,17 @@ describe('renderOverview', () => {
     const output = plain([claude('x', [week(40, -1)])]);
     expect(output).toContain('60 % lapses now');
     expect(output).not.toContain('in now');
+    expect(output).not.toContain('needs');
+  });
+
+  it.each([0, -1])('skips model tips on a blocked account whose weekly reset is due or past (%i h)', (reset) => {
+    const output = plain([
+      claude('blocked', [session(100, 1), week(66, reset), fable(10, reset)]),
+      claude('spare', [week(54, 92), fable(10, 92)]),
+    ]);
+    expect(output).toMatch(/‖ blocked .*now +34 % +5h back in 1h 0m/);
+    expect(output).not.toMatch(/blocked .*Fable first|needs|will lapse unused|back to blocked/);
+    expect(output).toMatch(/★ spare .*Fable first/);
   });
 
   it('says when a provider reports no 5h or weekly limit', () => {
@@ -432,5 +498,59 @@ describe('renderUpdateOutcome', () => {
   it('colours a failure red and a success green', () => {
     expect(renderUpdateOutcome({ id: 'grok', status: 'failed', version: '1.0.89', reason: 'boom' }, { color: 'basic' })).toContain('\x1b[31m! failed: boom\x1b[0m');
     expect(renderUpdateOutcome({ id: 'grok', status: 'updated', from: '1.0.89', to: '1.0.92' }, { color: 'basic' })).toContain('\x1b[32m✓ updated\x1b[0m');
+  });
+});
+
+describe('picker refresh status', () => {
+  const { ok, session, week } = usageBuilders(now);
+  const rows = [ok('claude', 'work', [session(12, 3), week(30, 48)]), ok('chatgpt', 'pro', [week(23, 12)])];
+  const fresh: RefreshStatus = { ageMs: 24_000, nextMs: 36_000, failed: false };
+  const failed: RefreshStatus = { ageMs: 192_000, nextMs: 48_000, failed: true };
+  const frame = (width: number, status?: RefreshStatus, color: ColorMode = 'none'): string[] =>
+    renderPicker(layoutOverview(rows, now, { width }).panels, color, width, 40, undefined, status).map(({ text }) => text);
+
+  it.each([
+    [24_000, '24s'], [59_999, '59s'], [192_000, '3m 12s'], [3_900_000, '1h 5m'], [0, '0s'], [-5, '0s'],
+  ])('formats %i ms as %s', (ms, text) => {
+    expect(formatElapsed(ms)).toBe(text);
+  });
+
+  it('shows the age of the data and the countdown in the top border of the first panel', () => {
+    const lines = frame(200, fresh);
+    expect(lines[0]).toMatch(/^╭─ Use now ─+ Updated 24s ago · refresh in 36s ─╮$/);
+    expect(lines.filter((line) => line.includes('Updated'))).toHaveLength(1);
+    expect(lines.join('\n')).toContain('✓ active  ★ recommended ─╮');
+  });
+
+  it('says so while a load is running, and after one failed', () => {
+    expect(frame(200, { ...fresh, nextMs: null })[0]).toMatch(/─ Refreshing… ─╮$/);
+    expect(frame(200, failed)[0]).toMatch(/─ Refresh failed · data 3m 12s old · retry in 48s ─╮$/);
+  });
+
+  it('floors the age and rounds the countdown up', () => {
+    expect(frame(200, { ageMs: 24_999, nextMs: 300, failed: false })[0]).toContain('Updated 24s ago · refresh in 1s');
+  });
+
+  it('shortens the status in a narrow frame and drops it when even that does not fit', () => {
+    expect(frame(44, fresh)[0]).toMatch(/^╭─ Use now ─+ 24s old · next 36s ─╮$/);
+    expect(frame(44, failed)[0]).toMatch(/^╭─ Use now ─+ failed · 3m 12s old ─╮$/);
+    expect(frame(20, fresh)[0]).toBe(frame(20)[0]);
+  });
+
+  it.each([200, 44, 20])('never changes the frame at width %i', (width) => {
+    const plain = frame(width);
+    for (const status of [fresh, failed, { ...fresh, nextMs: null }]) {
+      const lines = frame(width, status);
+      expect(lines.map((line) => line.length)).toEqual(plain.map((line) => line.length));
+      expect(lines.slice(1)).toEqual(plain.slice(1));
+    }
+  });
+
+  it('dims the normal status and colours a running or failed load', () => {
+    const dim = '\x1b[2m';
+    expect(frame(200, fresh, 'basic')[0]).toContain(`${dim}Updated 24s ago · refresh in 36s\x1b[0m`);
+    expect(frame(200, { ...fresh, nextMs: null }, 'basic')[0]).toContain('\x1b[36mRefreshing…\x1b[0m');
+    expect(frame(200, failed, 'basic')[0]).toContain(`\x1b[33mRefresh failed\x1b[0m${dim} · data 3m 12s old · retry in 48s\x1b[0m`);
+    expect(frame(44, failed, 'basic')[0]).toContain(`\x1b[33mfailed\x1b[0m${dim} · 3m 12s old\x1b[0m`);
   });
 });

@@ -12,24 +12,25 @@ and switches CLI profiles. Each provider in `src/providers/` turns its unofficia
 usage endpoint into the normalised `Limit` from `src/types.ts`. The interactive
 picker in `src/picker.ts` and the printed table share the layout in `src/render.ts`,
 which also formats JSON. `src/switch.ts` coordinates usage reauthorization,
-profile verification in `src/profiles.ts` and shell integration in `src/shell.ts`.
+the picker's minute refresh, profile verification in `src/profiles.ts` and
+shell integration in `src/shell.ts`.
 `src/tools.ts` checks the versions of the `claude`, `codex` and `grok` CLIs and runs their own
 `update` for `aiu update`.
 
 ## Commands
 
 ```bash
-npm ci              # install dependencies, wire hooks and offer optional shell integration in a terminal
-npm run setup:shell # repeat the optional prompt for zsh or bash
-npm test            # vitest; also touches the real Keychain under service ai-usage-test
-npm run typecheck   # tsc --noEmit
-npm run hooks:doctor  # check that .githooks/ is wired in this worktree
-npm run docs:examples  # redraw the README output images after changing the output
-npm run docs:links     # relative links in docs/**/*.md; skips docs/superpowers
+pnpm install --frozen-lockfile  # install; also wires the Git hooks in .githooks/ (postinstall)
+pnpm test               # vitest; also touches the real Keychain under service ai-usage-test
+pnpm run setup:shell    # offer to enable account switching in zsh or bash
+pnpm run typecheck      # tsc --noEmit
+pnpm run hooks:doctor   # check that .githooks/ is wired in this worktree
+pnpm run docs:examples  # redraw the README output images after changing the output
+pnpm run docs:links     # relative links in docs/**/*.md; skips docs/superpowers
 ```
 
 CI (`.github/workflows/ci.yml`) runs the doc-link check, the typecheck and
-`npm audit --omit=dev` on Linux, and `npm test` on macOS. Branch protection
+`pnpm audit --prod` on Linux, and `pnpm test` on macOS. Branch protection
 on `main` requires its single `CI Passed` check. The pre-push hook
 (`.githooks/pre-push`) is a fast subset of that: doc links, typecheck and
 tests. The audit stays in CI, because it calls the npm registry. Keep every
@@ -46,6 +47,10 @@ step of the hook in CI too, and the docs-only patterns of both in line.
   access token to the CLI's billing endpoint and never refreshes it or writes
   the file back: a refresh rotates the token and can sign the `grok` CLI out.
 - Write rotated tokens back to Keychain before using the response.
+- Leaving the picker aborts its usage requests, never a token refresh in
+  flight: the rotated token must still reach Keychain.
+- The picker's minute refresh asks only for the limits. It never runs the
+  `claude`, `codex` or `grok` CLIs.
 - One failing account renders as an error row; it never fails or hangs the
   whole command.
 - The renderer knows only the normalised `Limit`, never a provider's response
@@ -88,8 +93,8 @@ Which levels this CLI requires, and which it leaves out on purpose, is in
 
 - A behavior change gets a regression test at the lowest level that can see
   it. That level is unit. Tests stub `fetch` and never call a provider.
-- Before a PR: `npm test`, `npm run typecheck` and `npm run docs:links`.
-  `npm audit --omit=dev` runs in CI only.
+- Before a PR: `pnpm test`, `pnpm run typecheck` and `pnpm run docs:links`.
+  `pnpm audit --prod` runs in CI only.
 
 ## Git workflow
 
@@ -103,7 +108,7 @@ Which levels this CLI requires, and which it leaves out on purpose, is in
 
 ## Finishing
 
-1. Run `npm test`, `npm run typecheck` and `npm run docs:links` on the final head.
+1. Run `pnpm test`, `pnpm run typecheck` and `pnpm run docs:links` on the final head.
 2. **Done = an open non-draft PR** after implementation, verification and
    review; a draft still in progress is not done. Open the PR as a draft
    (`gh pr create --draft`). Once the checks pass, run the

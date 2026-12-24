@@ -6,7 +6,15 @@
 <path d="M23.8 22.5h7.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="39.4" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Use</text>
 <text x="70.6" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">now</text>
-<path d="M101.8 22.5h842.4" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M101.8 22.5h569.4" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="679.0" y="26.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Updated</text>
+<text x="741.4" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#6c7671">24s</text>
+<text x="772.6" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#6c7671">ago</text>
+<text x="803.8" y="26.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">·</text>
+<text x="819.4" y="26.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">refresh</text>
+<text x="881.8" y="26.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">in</text>
+<text x="905.2" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#6c7671">36s</text>
+<path d="M936.4 22.5h7.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M944.2 22.5q3.9 0 3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 32v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="31.6" y="45.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
@@ -229,9 +237,11 @@
 <text x="148.6" y="501.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Switch</text>
 <text x="211.0" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">R</text>
 <text x="226.6" y="501.0" textLength="85.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Reauthorize</text>
-<text x="328.0" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Q</text>
-<text x="343.6" y="501.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Quit</text>
-<text x="390.4" y="501.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Esc</text>
-<text x="421.6" y="501.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Cancel</text>
+<text x="328.0" y="501.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Space</text>
+<text x="374.8" y="501.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Refresh</text>
+<text x="445.0" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Q</text>
+<text x="460.6" y="501.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Quit</text>
+<text x="507.4" y="501.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Esc</text>
+<text x="538.6" y="501.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Cancel</text>
 </g>
 </svg>

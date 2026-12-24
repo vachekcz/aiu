@@ -18,6 +18,8 @@ export interface CollectDeps {
   /** Longer than timeoutMs: aborting a refresh after the server rotated the token would lose the new one. */
   refreshTimeoutMs: number;
   lock: typeof withFileLock;
+  /** The caller gave up: stops usage requests and starts no new work. A token refresh already running still finishes. */
+  signal?: AbortSignal;
 }
 
 class MissingCredentialsError extends Error {}
@@ -46,6 +48,7 @@ async function fetchAccount(account: Account, provider: Provider<unknown>, deps:
       if (credentials === null) throw new MissingCredentialsError();
 
       const refresh = async () => {
+        deps.signal?.throwIfAborted();
         credentials = await provider.refresh(credentials, AbortSignal.timeout(deps.refreshTimeoutMs));
         await deps.saveCredentials(id, credentials);
       };
@@ -55,7 +58,11 @@ async function fetchAccount(account: Account, provider: Provider<unknown>, deps:
         await refresh();
         refreshed = true;
       }
-      const fetchOnce = () => provider.fetchUsage(credentials, AbortSignal.timeout(deps.timeoutMs));
+      const fetchOnce = async () => {
+        deps.signal?.throwIfAborted();
+        const timeout = AbortSignal.timeout(deps.timeoutMs);
+        return provider.fetchUsage(credentials, deps.signal ? AbortSignal.any([timeout, deps.signal]) : timeout);
+      };
       try {
         return await fetchOnce();
       } catch (error) {

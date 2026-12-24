@@ -18,6 +18,7 @@
     "docs:links": "node scripts/check-doc-links.cjs --exclude docs/superpowers",
     "hooks:install": "bash scripts/setup-hooks.sh",
     "hooks:doctor": "bash scripts/check-hooks.sh",
+    "setup:shell": "node scripts/setup-shell.ts",
     "postinstall": "if [ -f scripts/setup-hooks.sh ]; then bash scripts/setup-hooks.sh; fi"
   },
   "devDependencies": {

@@ -39,6 +39,7 @@ Picker
 
 Switch CLI profiles
   eval "$(aiu shell)"              Enable switching in this zsh or bash session
+  pnpm run setup:shell             Set up future terminals from the aiu clone
   aiu switch [${TOOL_IDS.join('|')}]   Pick across all services or filter by CLI
   aiu switch <provider>/<label>    Select a profile directly
   aiu switch [provider] --auto     Use signed-in recommendations without prompts

@@ -22,6 +22,7 @@ shell integration in `src/shell.ts`.
 ```bash
 pnpm install --frozen-lockfile  # install; also wires the Git hooks in .githooks/ (postinstall)
 pnpm test               # vitest; also touches the real Keychain under service ai-usage-test
+pnpm run setup:shell    # offer to enable account switching in zsh or bash
 pnpm run typecheck      # tsc --noEmit
 pnpm run hooks:doctor   # check that .githooks/ is wired in this worktree
 pnpm run docs:examples  # redraw the README output images after changing the output

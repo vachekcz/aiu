@@ -32,6 +32,9 @@ eval "$(aiu shell)"        # Enable switching in this zsh or bash terminal
 aiu                        # Open the interactive overview
 ```
 
+To enable switching in future terminals too, run `pnpm run setup:shell` from the clone. It shows
+the file and the line it would append, and changes nothing unless you answer **y**.
+
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Move between accounts, including expired logins. |
@@ -57,10 +60,21 @@ Run `eval "$(aiu shell)"` again in any open terminal that has an older shell fun
 
 ## Switch CLI profiles
 
-`eval "$(aiu shell)"` defines a shell function for the current zsh or bash session.
-To load it automatically, add that line to your `~/.zshrc` or `~/.bashrc` after setting
-up your PATH. `aiu` leaves those files alone. Without the function, a switch prints
-the command to apply manually and returns a nonzero exit code.
+`eval "$(aiu shell)"` defines a function in the current zsh or bash session. To
+enable it for future terminals, run `pnpm run setup:shell` from the root of the
+clone. It uses your `SHELL` to choose a file.
+
+| Shell | Startup file |
+| --- | --- |
+| zsh | `~/.zshrc` or `$ZDOTDIR/.zshrc` when an absolute `ZDOTDIR` is exported |
+| bash | `~/.bashrc`. For login shells, check that your login file sources it. |
+
+With your consent, setup appends a small block starting with `# aiu account switching`.
+It loads the function only when `aiu` is on PATH. Remove those two lines to disable it.
+Setup skips a file that already has this block or a standalone `eval "$(aiu shell)"`
+line; it does not recognise other ways of loading the function. If you manage your startup file through a symlink, add that line manually
+after setting up your PATH. Without the function, a switch prints the command to apply
+manually and returns a nonzero exit code.
 
 ```bash
 aiu                        # Pick across all services (also aiu switch)

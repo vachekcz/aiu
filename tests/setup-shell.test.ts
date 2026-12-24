@@ -17,7 +17,7 @@ afterEach(async () => {
 
 function setup(env: NodeJS.ProcessEnv = {}) {
   return {
-    env: { HOME: home, SHELL: '/bin/zsh', npm_command: 'ci', npm_lifecycle_event: 'postinstall', ...env },
+    env: { HOME: home, SHELL: '/bin/zsh', ...env },
     interactive: true,
     confirm: vi.fn(async (_question: string) => true),
     print: vi.fn(),
@@ -25,14 +25,10 @@ function setup(env: NodeJS.ProcessEnv = {}) {
 }
 
 describe('optional shell setup', () => {
-  it.each([
-    { CI: 'true' },
-    { AIU_SKIP_SHELL_SETUP: '1' },
-    { SHELL: '/bin/fish' },
-    { npm_command: 'link' },
-  ])('skips the prompt and writes nothing for %j', async (env) => {
-    const options = setup(env);
+  it('tells an unsupported shell how to enable switching and writes nothing', async () => {
+    const options = setup({ SHELL: '/bin/fish' });
     await offerShellSetup(options);
+    expect(options.print).toHaveBeenCalledWith(expect.stringContaining('eval "$(aiu shell)"'));
     expect(options.confirm).not.toHaveBeenCalled();
     expect(await readdir(home)).toEqual([]);
   });
@@ -40,6 +36,7 @@ describe('optional shell setup', () => {
   it('never waits for redirected input', async () => {
     const options = setup();
     await offerShellSetup({ ...options, interactive: false });
+    expect(options.print).toHaveBeenCalledWith(expect.stringContaining('interactive terminal'));
     expect(options.confirm).not.toHaveBeenCalled();
     expect(await readdir(home)).toEqual([]);
   });
@@ -55,7 +52,7 @@ describe('optional shell setup', () => {
 
   it.each([['/bin/zsh', '.zshrc'], ['/bin/bash', '.bashrc']])('appends once and loads safely in %s', async (shell, name) => {
     const file = join(home, name);
-    const options = setup({ SHELL: shell, npm_command: 'install' });
+    const options = setup({ SHELL: shell });
     await writeFile(file, 'existing=kept', { mode: 0o600 });
     await offerShellSetup(options);
     const first = await readFile(file, 'utf8');
@@ -77,10 +74,10 @@ describe('optional shell setup', () => {
     expect(loadStartup()).toMatchObject({ status: 0, stdout: 'kept yes\n', stderr: '' });
   });
 
-  it('honours ZDOTDIR when enabling integration after installation', async () => {
+  it('honours ZDOTDIR', async () => {
     const dir = join(home, 'custom zsh');
     await mkdir(dir);
-    await offerShellSetup(setup({ ZDOTDIR: dir, npm_command: 'run-script', npm_lifecycle_event: 'setup:shell' }));
+    await offerShellSetup(setup({ ZDOTDIR: dir }));
     expect(await readFile(join(dir, '.zshrc'), 'utf8')).toContain('aiu shell');
     expect(await readdir(home)).toEqual(['custom zsh']);
   });

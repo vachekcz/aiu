@@ -42,12 +42,13 @@ async function readStartupFile(path: string) {
 }
 
 export async function offerShellSetup({ env, interactive, confirm, print }: SetupOptions): Promise<void> {
-  const manual = env.npm_lifecycle_event === 'setup:shell';
-  if (!interactive || (env.CI && !['false', '0'].includes(env.CI)) || env.AIU_SKIP_SHELL_SETUP === '1') return;
-  if (!manual && !['ci', 'install'].includes(env.npm_command ?? '')) return;
+  if (!interactive) {
+    print('Run pnpm run setup:shell in an interactive terminal.');
+    return;
+  }
   const path = startupFile(env);
   if (!path) {
-    if (manual) print('Choose zsh or bash and run eval "$(aiu shell)" in your terminal.');
+    print('Choose zsh or bash and run eval "$(aiu shell)" in your terminal.');
     return;
   }
 
@@ -58,7 +59,7 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
   try {
     const before = await readStartupFile(path);
     if (before && enabled(before.contents, init)) {
-      if (manual) print(`aiu is already configured in ${path}.`);
+      print(`aiu is already configured in ${path}.`);
       return;
     }
     print(`To enable account switching, aiu can append this line to ${path}:\n  ${init}`);
@@ -70,7 +71,7 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
       const current = await file.stat();
       if (before && (current.ino !== before.stat.ino || current.dev !== before.stat.dev
         || current.size !== before.stat.size || current.mtimeMs !== before.stat.mtimeMs)) {
-        print('The startup file changed. Run npm run setup:shell to try again.');
+        print('The startup file changed. Run pnpm run setup:shell to try again.');
         return;
       }
       await file.writeFile((before?.contents ? '\n' : '') + `# aiu account switching\n${init}\n`);
@@ -80,7 +81,7 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
     print(`Added aiu to ${path}. Once aiu is on PATH, run eval "$(aiu shell)" in this terminal.`);
     if (bash) print('For Bash login shells, make sure your login file sources ~/.bashrc.');
   } catch {
-    // A read-only or symlinked dotfile must not break installation or expose its contents.
+    // A read-only or symlinked dotfile must not crash setup or expose its contents.
     print(`Could not configure ${path}. Add eval "$(aiu shell)" manually to enable switching.`);
   }
 }
@@ -100,8 +101,8 @@ async function confirm(question: string): Promise<boolean> {
   }
 }
 
-// Only an installation started in this clone may offer to edit the user's startup file.
-if (import.meta.main && process.env.INIT_CWD === process.cwd()) {
+// pnpm hides the output of install scripts, so this runs only as an explicit step.
+if (import.meta.main) {
   await offerShellSetup({
     env: process.env,
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),

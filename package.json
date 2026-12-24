@@ -19,7 +19,7 @@
     "hooks:install": "bash scripts/setup-hooks.sh",
     "hooks:doctor": "bash scripts/check-hooks.sh",
     "setup:shell": "node scripts/setup-shell.ts",
-    "postinstall": "if [ -f scripts/setup-hooks.sh ]; then bash scripts/setup-hooks.sh; fi && if [ -f scripts/setup-shell.ts ]; then node scripts/setup-shell.ts; fi"
+    "postinstall": "if [ -f scripts/setup-hooks.sh ]; then bash scripts/setup-hooks.sh; fi"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

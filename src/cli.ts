@@ -14,7 +14,7 @@ import { fileUsageCache, type UsageCache } from './usageCache.ts';
 import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
-import { pickAndSwitch, staleRows, staleWarning, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
+import { pickAndSwitch, staleWarning, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type Provider, type ProviderId } from './types.ts';
 
@@ -191,9 +191,10 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
     manualLogins.set(accountId(row.account), row.status === 'error' && row.hint ? row.hint : 'grok login');
   }
   const at = deps.now();
+  const failedIds = new Set(usages.filter((usage) => usage.status === 'ok' && usage.stale).map((usage) => accountId(usage.account)));
   const fetchedAt = new Map(usages.map((usage) =>
     [accountId(usage.account), (usage.status === 'ok' && usage.fetchedAt) || at]));
-  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at, failedIds: new Set(usages.flatMap((usage) => staleRows([usage]).length ? [accountId(usage.account)] : [])) };
+  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at, failedIds };
 }
 
 async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {

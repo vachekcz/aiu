@@ -164,12 +164,12 @@ describe('aiu', () => {
     });
 
     /** An account known by the fake provider's identity whose limits are 3 minutes old and rate limited. */
-    const rateLimitedAccount = async () => {
+    const rateLimitedAccount = async (percent = 10) => {
       const { identity } = await fakeProvider.login(io);
       accounts = [{ provider: 'claude', label: 'personal', identity }];
       await fileUsageCache.write('claude/personal', {
         last: {
-          snapshot: { limits: [{ label: 'Week', kind: 'weekly', percent: 10, resetsAt: new Date(NOW.getTime() + 3_600_000), severity: 'normal' }] },
+          snapshot: { limits: [{ label: 'Week', kind: 'weekly', percent, resetsAt: new Date(NOW.getTime() + 3_600_000), severity: 'normal' }] },
           fetchedAt: new Date(NOW.getTime() - 180_000),
         },
         blocked: { until: new Date(NOW.getTime() + 60_000), strikes: 1, message: 'Claude usage HTTP 429' },
@@ -184,6 +184,13 @@ describe('aiu', () => {
       const identity = await rateLimitedAccount();
       const profiles = { email: async () => identity, login: async () => undefined };
       await main(argv, { ...cached(), profiles });
+      expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
+    });
+
+    it('says that limits are old when --auto skips a service because of them', async () => {
+      await rateLimitedAccount(100);
+      await main(['switch', '--auto'], cached());
+      expect(stdout).toContain('claude: skipped (limits exhausted)');
       expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
     });
 

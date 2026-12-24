@@ -230,7 +230,14 @@ export async function switchCommand(
     for (const service of new Set(usages.map((usage) => usage.account.provider))) {
       const entry = advice.find((item) => item.provider === service);
       if (entry?.accountId) targets.push(entry.accountId);
-      else deps.out(`${service}: skipped (${!entry || entry.noData ? 'no usage data' : 'limits exhausted'})`);
+      else {
+        deps.out(`${service}: skipped (${!entry || entry.noData ? 'no usage data' : 'limits exhausted'})`);
+        // Old limits may be why nothing is usable.
+        for (const usage of usages.filter((row) => row.account.provider === service)) {
+          const warning = staleWarning(usage, deps.now());
+          if (warning) deps.err(warning);
+        }
+      }
     }
     if (!targets.length) {
       deps.err('No usable recommendation. No accounts changed.');

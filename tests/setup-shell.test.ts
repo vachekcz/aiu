@@ -58,7 +58,7 @@ describe('optional shell setup', () => {
 
   it('does not blame the shell when the startup directory is unusable', async () => {
     const options = setup({ ZDOTDIR: 'relative' });
-    expect(await offerShellSetup(options)).toBe(true);
+    expect(await offerShellSetup(options)).toBe(false);
     expect(options.print).toHaveBeenCalledWith(expect.stringContaining('ZDOTDIR'));
     expect(options.confirm).not.toHaveBeenCalled();
   });

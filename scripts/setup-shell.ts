@@ -48,10 +48,11 @@ export async function offerShellSetup({ env, interactive, confirm, print }: Setu
   }
   const path = startupFile(env);
   if (!path) {
-    print(['zsh', 'bash'].includes(basename(env.SHELL ?? ''))
+    const supported = ['zsh', 'bash'].includes(basename(env.SHELL ?? ''));
+    print(supported
       ? 'Could not determine the startup file. Check HOME and ZDOTDIR.'
       : 'Choose zsh or bash and run eval "$(aiu shell)" in your terminal.');
-    return true;
+    return !supported;
   }
 
   // After uninstall, the function can remain and Bash can cache the old executable path.

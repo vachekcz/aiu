@@ -7,10 +7,10 @@
 #   hook_scope_init "$@"               # consumes git's pre-push stdin
 #   [ "$HOOK_PUSH_HAS_CONTENT" = 1 ] || exit 0
 #   hook_cache_hit && exit 0           # this tree already passed at this tier
-#   if hook_docs_only 'docs/*' '*.md'; then hook_step "Docs" -- npm run check:docs; exit 0; fi
-#   hook_step "ESLint" '*.ts' '*.tsx' 'eslint.config.*' -- npm run lint
-#   hook_step "Unit testy" -- npm test
-#   hook_step --heavy "Integrační testy" 'src/*' 'migrations/*' -- npm run test:integration
+#   if hook_docs_only 'docs/*' '*.md'; then hook_step "Docs" -- pnpm run check:docs; exit 0; fi
+#   hook_step "ESLint" '*.ts' '*.tsx' 'eslint.config.*' -- pnpm run lint
+#   hook_step "Unit testy" -- pnpm test
+#   hook_step --heavy "Integrační testy" 'src/*' 'migrations/*' -- pnpm run test:integration
 #   hook_cache_store                   # after every step passed
 #
 # The cache only records runs in which every step of the tier ran: a push where

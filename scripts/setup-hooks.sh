@@ -8,8 +8,8 @@ set -euo pipefail
 # a fresh clone is protected automatically. This script self-skips where hooks
 # make no sense (CI, or no .git checkout — Docker build, npm pack), but it cannot
 # self-skip when it is absent: the usual Docker layer-caching pattern copies only
-# package.json + lockfile before `npm ci`, so guard the postinstall on the file
-# being there. See package.json.snippet.md. Without a root package.json, run it
+# package.json + lockfile before the install, so guard the postinstall
+# on the file being there. See package.json.snippet.md. Without a root package.json, run it
 # once per worktree by hand (or from a Makefile target), or let an agent's
 # session-start hook call scripts/ensure-hooks.sh, which runs it when needed.
 

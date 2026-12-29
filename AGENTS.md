@@ -11,7 +11,9 @@ that shows the usage limits of Claude, ChatGPT/Codex and Grok subscriptions
 and switches CLI profiles. Each provider in `src/providers/` turns its unofficial
 usage endpoint into the normalised `Limit` from `src/types.ts`. The interactive
 picker in `src/picker.ts` and the printed table share the layout in `src/render.ts`,
-which also formats JSON. `src/switch.ts` coordinates usage reauthorization,
+which also formats JSON. `src/logins.ts` holds `aiu login` and what the picker
+runs for `A` (add an account) and `R` (renew a login).
+`src/switch.ts` coordinates usage reauthorization,
 the picker's minute refresh, profile verification in `src/profiles.ts` and
 shell integration in `src/shell.ts`.
 `src/tools.ts` checks the versions of the `claude`, `codex` and `grok` CLIs and runs their own

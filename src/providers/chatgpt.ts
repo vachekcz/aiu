@@ -120,7 +120,7 @@ function credentialsFrom(tokens: Record<string, unknown>, previous?: ChatGptCred
   const accessToken = asString(tokens.access_token);
   const refreshToken = asString(tokens.refresh_token) ?? previous?.refreshToken;
   const claims = claimsFrom(asString(tokens.id_token));
-  const accountId = asString(asRecord(claims[AUTH_CLAIM])?.chatgpt_account_id) ?? previous?.accountId;
+  const accountId = asString(asRecord(claims[AUTH_CLAIM])?.chatgpt_account_id) || previous?.accountId;
   if (!accessToken || !refreshToken || !accountId) throw new Error('Unexpected ChatGPT token response');
   return { accessToken, refreshToken, accountId, expiresAt: expiresAtFrom(accessToken, asNumber(tokens.expires_in)) };
 }

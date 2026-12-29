@@ -176,7 +176,12 @@ describe('chatgptProvider.refresh', () => {
     await expect(chatgptProvider.refresh(credentials, new AbortController().signal)).rejects.toBeInstanceOf(AuthExpiredError);
   });
 
-  it.each(['not-a-jwt', 'a.bm90LWpzb24.c', 'a.bnVsbA.c'])('keeps the rotated token and the account id when the id_token is unreadable (%s)', async (idToken) => {
+  it.each([
+    ['is not a JWT', 'not-a-jwt'],
+    ['does not hold JSON', 'a.bm90LWpzb24.c'],
+    ['holds no claims', 'a.bnVsbA.c'],
+    ['has an empty account id', jwt({ 'https://api.openai.com/auth': { chatgpt_account_id: '' } })],
+  ])('keeps the rotated token and the account id when the id_token %s', async (_problem, idToken) => {
     const accessToken = jwt({ exp: 1_900_000_000 });
     fetchMock.mockResolvedValue(jsonResponse({ access_token: accessToken, refresh_token: 'new-rt', id_token: idToken }));
     const refreshed = await chatgptProvider.refresh(credentials, new AbortController().signal);

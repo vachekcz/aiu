@@ -255,7 +255,7 @@ async function reauthorize(deps: LoginDeps, account: Account) {
   });
 }
 
-/** What the picker runs for A and R. */
+/** The logins that the picker and `aiu switch` can start. */
 export const logins = (deps: LoginDeps): Logins => ({
   reauthorize: (account) => reauthorize(deps, account),
   add: (provider) => addAccount(deps, provider),

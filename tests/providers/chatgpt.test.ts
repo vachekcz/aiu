@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chatgptProvider, parseChatGptUsage } from '../../src/providers/chatgpt.ts';
-import { AuthExpiredError, type LoginIO } from '../../src/types.ts';
+import { AuthExpiredError } from '../../src/types.ts';
 import { stubFetch } from '../helpers/fetch.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
 import { httpGet, jsonResponse } from '../helpers/http.ts';
+import { fakeLoginIO } from '../helpers/login.ts';
 
 const fixture = loadFixture('chatgpt-usage');
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
@@ -85,12 +86,7 @@ describe('chatgptProvider.login', () => {
 
   it('stops the browser callback on cancellation without exchanging a code', async () => {
     const controller = new AbortController();
-    const io: LoginIO = {
-      signal: controller.signal,
-      print: () => undefined,
-      prompt: async () => '',
-      openUrl: async () => controller.abort(),
-    };
+    const io = fakeLoginIO({ signal: controller.signal, openUrl: () => controller.abort() });
     await expect(chatgptProvider.login(io)).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -103,21 +99,17 @@ describe('chatgptProvider.login', () => {
     });
     fetchMock.mockResolvedValue(jsonResponse({ access_token: accessToken, refresh_token: 'rt', id_token: idToken }));
 
-    let openedUrl = '';
-    const io: LoginIO = {
+    const io = fakeLoginIO({
       signal: new AbortController().signal,
-      print: () => undefined,
-      prompt: async () => '',
-      openUrl: async (url) => {
-        openedUrl = url;
+      openUrl: (url) => {
         const state = new URL(url).searchParams.get('state');
         setImmediate(() => void httpGet(`http://localhost:1455/auth/callback?code=c&state=${state}`));
       },
-    };
+    });
 
     const result = await chatgptProvider.login(io);
 
-    const authorize = new URL(openedUrl);
+    const authorize = new URL(io.opened[0]!);
     expect(authorize.origin + authorize.pathname).toBe('https://auth.openai.com/oauth/authorize');
     expect(Object.fromEntries(authorize.searchParams)).toMatchObject({
       response_type: 'code',

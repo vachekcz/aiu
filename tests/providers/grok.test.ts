@@ -6,10 +6,11 @@ import {
   parseGrokRateLimits,
   readGrpcWebMessage,
 } from '../../src/providers/grok.ts';
-import { AuthExpiredError, BlockedError, type LoginIO } from '../../src/types.ts';
+import { AuthExpiredError, BlockedError } from '../../src/types.ts';
 import { stubFetch } from '../helpers/fetch.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
 import { jsonResponse } from '../helpers/http.ts';
+import { fakeLoginIO } from '../helpers/login.ts';
 
 const rateLimitsFixture = loadFixture('grok-rate-limits');
 const subscriptionsFixture = loadFixture('grok-subscriptions');
@@ -221,24 +222,8 @@ describe('grokProvider.fetchUsage', () => {
 });
 
 describe('grokProvider login and refresh', () => {
-  const fakeIO = (answers: string[]): LoginIO & { questions: string[]; secret: boolean[] } => {
-    const questions: string[] = [];
-    const secret: boolean[] = [];
-    return {
-      questions,
-      secret,
-      print: () => undefined,
-      openUrl: async () => undefined,
-      prompt: async (question, options) => {
-        questions.push(question);
-        secret.push(options?.secret ?? false);
-        return answers.shift() ?? '';
-      },
-    };
-  };
-
   it('asks for the cookie header and the user agent', async () => {
-    const io = fakeIO(['  cookie: sso=abc; sso-rw=def  ', ' Mozilla/5.0 Test ']);
+    const io = fakeLoginIO({ answers: ['  cookie: sso=abc; sso-rw=def  ', ' Mozilla/5.0 Test '] });
     expect(await grokProvider.login(io)).toEqual({ credentials: CREDENTIALS });
     expect(io.questions).toHaveLength(2);
     expect(io.secret).toEqual([true, false]);
@@ -246,8 +231,8 @@ describe('grokProvider login and refresh', () => {
   });
 
   it('rejects an empty cookie or user agent', async () => {
-    await expect(grokProvider.login(fakeIO(['', 'Mozilla/5.0']))).rejects.toThrow('cookie');
-    await expect(grokProvider.login(fakeIO(['sso=abc', '  ']))).rejects.toThrow('user agent');
+    await expect(grokProvider.login(fakeLoginIO({ answers: [''] }))).rejects.toThrow('Paste the cookie header value on one line');
+    await expect(grokProvider.login(fakeLoginIO({ answers: ['sso=abc', '  '] }))).rejects.toThrow('Paste the user agent on one line');
   });
 
   it('never refreshes: an expired cookie needs a new login', async () => {

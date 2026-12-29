@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { CallbackOptions } from '../../src/oauth/callbackServer.ts';
 import { chatgptProvider, parseChatGptUsage } from '../../src/providers/chatgpt.ts';
 import { stubFetch } from '../helpers/fetch.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
@@ -12,6 +13,20 @@ const jwt = (payload: Record<string, unknown>) =>
   ['h', Buffer.from(JSON.stringify(payload)).toString('base64url'), 's'].join('.');
 
 const fetchMock = stubFetch();
+
+/** OpenAI redirects only to port 1455. Two test runs at once cannot share it, so the tests listen elsewhere. */
+const callbackPort = vi.hoisted(() => ({ requested: 0, used: 0 }));
+vi.mock('../../src/oauth/callbackServer.ts', async (importOriginal) => {
+  const { waitForOAuthCallback } = await importOriginal<typeof import('../../src/oauth/callbackServer.ts')>();
+  const { freePort } = await import('../helpers/http.ts');
+  callbackPort.used = await freePort();
+  return {
+    waitForOAuthCallback: (options: CallbackOptions) => {
+      callbackPort.requested = options.port;
+      return waitForOAuthCallback({ ...options, port: callbackPort.used });
+    },
+  };
+});
 
 describe('parseChatGptUsage', () => {
   it('maps windows and per-model availability', () => {
@@ -102,11 +117,12 @@ describe('chatgptProvider.login', () => {
       signal: new AbortController().signal,
       openUrl: (url) => {
         const state = new URL(url).searchParams.get('state');
-        setImmediate(() => void httpGet(`http://localhost:1455/auth/callback?code=c&state=${state}`));
+        setImmediate(() => void httpGet(`http://localhost:${callbackPort.used}/auth/callback?code=c&state=${state}`));
       },
     });
 
     const result = await chatgptProvider.login(io);
+    expect(callbackPort.requested).toBe(1455);
 
     const authorize = new URL(io.opened[0]!);
     expect(authorize.origin + authorize.pathname).toBe('https://auth.openai.com/oauth/authorize');

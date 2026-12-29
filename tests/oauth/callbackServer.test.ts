@@ -1,17 +1,7 @@
 import { getEventListeners } from 'node:events';
-import { createServer, type AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { waitForOAuthCallback } from '../../src/oauth/callbackServer.ts';
-import { httpGet } from '../helpers/http.ts';
-
-/** A fixed port would clash when the tests run in several worktrees at once. */
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((done) => server.close(done));
-  return port;
-}
+import { freePort, httpGet } from '../helpers/http.ts';
 
 const PORT = await freePort();
 

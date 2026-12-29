@@ -1,9 +1,10 @@
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeAccounts, findProfile, grokHomes, nativeProfiles, type ProfileDeps } from '../src/profiles.ts';
+import { activeAccounts, claudeStatus, findProfile, grokHomes, nativeProfiles, ProfileLoginEndedError, type ProfileDeps } from '../src/profiles.ts';
 import { HOME_VARIABLE } from '../src/shell.ts';
 import type { Account } from '../src/types.ts';
+import { endedLogin, signedInAs } from './helpers/profiles.ts';
 import { SHELL_TEST_TIMEOUT_MS } from './helpers/shell.ts';
 import { tempDir } from './helpers/tempDir.ts';
 
@@ -19,7 +20,7 @@ beforeEach(async () => {
     vi.stubEnv(variable, undefined);
     vi.stubEnv(`AIU_BASE_${variable}`, undefined);
   }
-  profiles = { email: vi.fn(async () => null), login: vi.fn(async () => {}) };
+  profiles = { status: vi.fn(async () => null), login: vi.fn(async () => {}) };
 });
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -27,17 +28,17 @@ afterEach(() => { vi.unstubAllEnvs(); });
 describe('active CLI identities', () => {
   it('uses the current profile, matches by identity and ignores a different unavailable tool', async () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', '/user/current');
-    profiles.email = vi.fn(async (provider, home) => {
+    profiles.status = vi.fn(async (provider, home) => {
       if (provider === 'chatgpt') throw new Error('missing');
-      return home === '/user/current' ? 'work@example.com' : null;
+      return signedInAs(home === '/user/current' ? 'work@example.com' : null);
     });
     const accounts: Account[] = [work, { ...work, provider: 'chatgpt' }, { ...work, label: 'other', identity: 'other@example.com' }];
     expect(await activeAccounts(accounts, profiles)).toEqual(new Set(['claude/work']));
-    expect(profiles.email).toHaveBeenCalledTimes(2);
+    expect(profiles.status).toHaveBeenCalledTimes(2);
   });
 
   it('neither marks nor switches ambiguous subscriptions', async () => {
-    profiles.email = async () => 'work@example.com';
+    profiles.status = async () => signedInAs('work@example.com');
     const accounts = [work, { ...work, label: 'team' }];
     expect(await activeAccounts(accounts, profiles)).toEqual(new Set());
     await expect(findProfile(work, accounts, profiles, true, vi.fn())).rejects.toThrow('share that e-mail');
@@ -45,17 +46,42 @@ describe('active CLI identities', () => {
   });
 });
 
+describe('claude auth status', () => {
+  const now = new Date('2026-11-18T22:00:00Z');
+  const status = (fields: Record<string, unknown> = {}) =>
+    JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'work@example.com', ...fields });
+
+  it.each([
+    ['a login that still runs', { loginExpiresAt: '2026-11-18T22:00:01Z' }],
+    ['a version that does not report the end', {}],
+    ['an end it cannot read', { loginExpiresAt: 'soon' }],
+  ])('accepts %s', (_name, fields) => {
+    expect(claudeStatus(status(fields), now)).toEqual({ email: 'work@example.com' });
+  });
+
+  it('recognises a login that has ended, although Claude Code still reports it as signed in', () => {
+    expect(claudeStatus(status({ loginExpiresAt: now.toISOString() }), now)).toEqual({ email: 'work@example.com', ended: true });
+  });
+
+  it.each([
+    ['a signed-out profile', { loggedIn: false }],
+    ['an API key', { authMethod: 'api_key' }],
+  ])('counts %s as signed out', (_name, fields) => {
+    expect(claudeStatus(status(fields), now)).toBeNull();
+  });
+});
+
 describe('profile selection', () => {
   it('restores a custom starting profile before considering the default', async () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', '/other');
     vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', '/original');
-    profiles.email = async () => 'work@example.com';
+    profiles.status = async () => signedInAs('work@example.com');
     expect(await findProfile(work, [work], profiles, false, vi.fn())).toBe('/original');
   });
 
   it('can return to an unset profile variable', async () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', '/other');
-    profiles.email = async (_, path) => path ? null : 'work@example.com';
+    profiles.status = async (_, path) => signedInAs(path ? null : 'work@example.com');
     expect(await findProfile(work, [work], profiles, false, vi.fn())).toBeUndefined();
   });
 
@@ -66,9 +92,88 @@ describe('profile selection', () => {
       await mkdir(home, { recursive: true });
       await writeFile(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: work.identity } }));
     }
-    profiles.email = async (_, path) => path === second ? 'work@example.com' : 'different@example.com';
+    profiles.status = async (_, path) => signedInAs(path === second ? 'work@example.com' : 'different@example.com');
     expect(await findProfile(work, [work], profiles, false, vi.fn())).toBe(second);
     expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  describe('when the Claude login of the account has ended', () => {
+    const managed = () => join(dir, 'profiles', 'claude', 'work');
+    /** Every profile is signed out except the ones given here by path; `undefined` is ~/.claude. */
+    const statuses = (entries: [string | undefined, ReturnType<typeof signedInAs>][]) => {
+      const byPath = new Map(entries);
+      profiles.status = async (_, path) => byPath.get(path) ?? null;
+    };
+
+    it('does not count the profile as active', async () => {
+      statuses([[undefined, endedLogin('work@example.com')]]);
+      expect(await activeAccounts([work], profiles)).toEqual(new Set());
+    });
+
+    it.each([
+      ['the current default profile', undefined, undefined, ''],
+      ['the current custom profile', '/my profile', '/my profile', ''],
+      ['the default profile while another is current', '/other', undefined, 'env -u CLAUDE_CONFIG_DIR '],
+      ['the profile the shell started with', '/other', '/my profile', "CLAUDE_CONFIG_DIR='/my profile' "],
+    ])('leaves %s to the user instead of creating an empty one', async (_name, current, ended, prefix) => {
+      vi.stubEnv('CLAUDE_CONFIG_DIR', current);
+      if (current === '/other' && ended) vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', ended);
+      statuses([[ended, endedLogin('Work@example.com')]]);
+      const error = await findProfile(work, [work], profiles, true, vi.fn()).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(ProfileLoginEndedError);
+      expect((error as ProfileLoginEndedError).command).toBe(`${prefix}claude auth login --email 'work@example.com'`);
+      expect(profiles.login).not.toHaveBeenCalled();
+      await expect(readFile(managed())).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it.each([
+      ['its own profile', managed],
+      ['the profile the shell started with', () => '/base'],
+    ])('points to the profile in use first when the login in %s has ended too', async (_name, other) => {
+      await mkdir(managed(), { recursive: true });
+      vi.stubEnv('CLAUDE_CONFIG_DIR', '/current');
+      vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', '/base');
+      statuses([['/current', endedLogin('work@example.com')], [other(), endedLogin('work@example.com')]]);
+      await expect(findProfile(work, [work], profiles, true, vi.fn()))
+        .rejects.toMatchObject({ command: "claude auth login --email 'work@example.com'" });
+      expect(profiles.login).not.toHaveBeenCalled();
+    });
+
+    it('signs in again in its own profile', async () => {
+      await mkdir(managed(), { recursive: true });
+      statuses([[undefined, signedInAs('other@example.com')], [managed(), endedLogin('work@example.com')]]);
+      profiles.login = vi.fn(async () => statuses([[managed(), signedInAs('work@example.com')]]));
+      expect(await findProfile(work, [work], profiles, true, vi.fn())).toBe(managed());
+      expect(profiles.login).toHaveBeenCalledExactlyOnceWith('claude', managed(), 'work@example.com');
+    });
+
+    it('signs in to its own profile when the ended login in use belongs to a different account', async () => {
+      const current: [undefined, ReturnType<typeof endedLogin>] = [undefined, endedLogin('other@example.com')];
+      statuses([current]);
+      profiles.login = vi.fn(async () => statuses([current, [managed(), signedInAs('work@example.com')]]));
+      expect(await findProfile(work, [work], profiles, true, vi.fn())).toBe(managed());
+      expect(profiles.login).toHaveBeenCalledOnce();
+    });
+
+    it('does not switch when the login is still ended after signing in', async () => {
+      await mkdir(managed(), { recursive: true });
+      statuses([[managed(), endedLogin('work@example.com')]]);
+      await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('Could not verify the selected login');
+      expect(profiles.login).toHaveBeenCalledOnce();
+    });
+
+    it('prefers another profile that is still signed in', async () => {
+      await mkdir(managed(), { recursive: true });
+      statuses([[undefined, endedLogin('work@example.com')], [managed(), signedInAs('work@example.com')]]);
+      expect(await findProfile(work, [work], profiles, false, vi.fn())).toBe(managed());
+    });
+
+    it('does not replace the ended login of a different account', async () => {
+      await mkdir(managed(), { recursive: true });
+      statuses([[managed(), endedLogin('previous@example.com')]]);
+      await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('different account');
+      expect(profiles.login).not.toHaveBeenCalled();
+    });
   });
 
   it('never initiates login unless explicitly allowed', async () => {
@@ -81,7 +186,7 @@ describe('profile selection', () => {
     const home = join(dir, 'profiles', 'chatgpt', 'work');
     profiles.login = vi.fn(async () => {
       expect(await readFile(join(home, 'config.toml'), 'utf8')).toContain('cli_auth_credentials_store = "keyring"');
-      profiles.email = async (_, path) => path === home ? 'work@example.com' : null;
+      profiles.status = async (_, path) => signedInAs(path === home ? 'work@example.com' : null);
     });
     expect(await findProfile(account, [account], profiles, true, vi.fn())).toBe(home);
     expect(profiles.login).toHaveBeenCalledWith('chatgpt', home, 'work@example.com');
@@ -111,7 +216,7 @@ describe('profile selection', () => {
     await mkdir(home, { recursive: true });
     const content = '# Codex\n\ncli_auth_credentials_store = "keyring"\n[projects."/example"]\ntrust_level = "trusted"\n';
     await writeFile(join(home, 'config.toml'), content);
-    profiles.login = vi.fn(async () => { profiles.email = async () => work.identity!; });
+    profiles.login = vi.fn(async () => { profiles.status = async () => signedInAs(work.identity!); });
     expect(await findProfile(account, [account], profiles, true, vi.fn())).toBe(home);
     expect(profiles.login).toHaveBeenCalledOnce();
     expect(await readFile(join(home, 'config.toml'), 'utf8')).toBe(content);
@@ -171,14 +276,14 @@ describe('profile selection', () => {
   });
 
   it('rejects a wrong native login without returning a directory', async () => {
-    profiles.email = async () => 'other@example.com';
+    profiles.status = async () => signedInAs('other@example.com');
     await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('unchanged');
     expect(profiles.login).toHaveBeenCalledOnce();
   });
 
   it('does not replace another signed-in CLI account when a label is reused', async () => {
     await mkdir(join(dir, 'profiles', 'claude', 'work'), { recursive: true });
-    profiles.email = async () => 'previous@example.com';
+    profiles.status = async () => signedInAs('previous@example.com');
     await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('different account');
     expect(profiles.login).not.toHaveBeenCalled();
   });
@@ -220,7 +325,7 @@ describe('profile selection', () => {
     expect(await grokHomes()).toEqual([dir]);
     const account: Account = { provider: 'grok', label: 'other@example.com' };
     await expect(findProfile(account, [account], profiles, true, vi.fn())).rejects.toThrow('Unset GROK_CLI_CHAT_PROXY');
-    expect(profiles.email).not.toHaveBeenCalled();
+    expect(profiles.status).not.toHaveBeenCalled();
     expect(profiles.login).not.toHaveBeenCalled();
   });
 });

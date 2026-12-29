@@ -56,6 +56,13 @@ export type AccountUsage =
 
 export const needsLogin = (usage: AccountUsage): boolean => usage.status === 'error' && usage.loginRequired === true;
 
+/**
+ * Whether a switch to the account first looks for a signed-in CLI profile and renews the expired usage login
+ * only without one. The active account has nothing to switch to, so there Enter still renews.
+ */
+export const switchesWithoutUsageLogin = ({ account }: AccountUsage, active: boolean): boolean =>
+  account.provider === 'claude' && !active;
+
 export interface LoginIO {
   signal?: AbortSignal;
   print(message: string): void;

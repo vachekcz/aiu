@@ -39,7 +39,7 @@ the file and the line it would append, and changes nothing unless you answer **y
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Move between accounts, including expired logins. |
-| Enter | Switch to the selected CLI profile. Renew an expired usage login first when supported. |
+| Enter | Switch to the selected CLI profile. An expired usage login is [renewed first](#renew-an-expired-login) when needed. |
 | R | Renew the selected usage login and update its limits without switching profiles. |
 | A | [Add an account](#add-an-account). |
 | Space | Load the limits again now. Ignored for two seconds after a load. |
@@ -111,6 +111,11 @@ the selected account. `aiu` verifies the CLI identity before applying a profile 
 if several accounts for that service share an e-mail. Claude Code can reuse verified
 profiles in `~/.claude-profiles/*` and `~/.claude-quotabar-*`.
 
+A Claude login ends after some time, and the profile then stops being marked active. `aiu` signs in again only
+in its own profiles, stored in `~/.config/ai-usage/profiles`. For any other, such as `~/.claude`, and for the
+profile in use, selecting the account shows the `claude auth login` command to run. The profile then keeps its
+settings and history.
+
 `--auto` never opens a login. It skips services without a usable recommendation and
 reports missing profiles. A successful switch for another service still takes effect.
 
@@ -159,7 +164,9 @@ does not report the e-mail, it asks for the label before the cookie.
 ### Renew an expired login
 
 Move to the expired row and press **R** to renew just that login, or **Enter** to
-renew it and switch. For Claude and ChatGPT, `aiu` checks the e-mail and loads the
+renew it and switch. A Claude account whose CLI profile is still signed in does not need it: **Enter**
+switches at once, and the limits stay hidden until you press **R**. If the login of its CLI profile has ended
+too, see [Switch CLI profiles](#switch-cli-profiles). For Claude and ChatGPT, `aiu` checks the e-mail and loads the
 limits before saving the login under the existing label. For ChatGPT it also checks
 the subscription ID when available. After **R**, the cursor stays on the account even
 if the refreshed limits change the order. Ctrl+C during authorization returns to the picker.

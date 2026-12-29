@@ -33,7 +33,7 @@ const USAGE = `Usage:
 
 Picker
   ↑ / ↓        Move between accounts     ✓ Active   ★ Recommended
-  Enter        Switch profiles, renewing an expired usage login if possible
+  Enter        Switch profiles, renewing an expired usage login when needed
   R            Renew the selected usage login without switching
   A            Add an account; Esc goes back from the choice of service
   Space        Load the limits again now

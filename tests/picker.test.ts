@@ -67,7 +67,7 @@ describe('interactive account picker', () => {
     expect(text).toMatch(/✓ ‖ personal +█████ 100 % +███████░░░ +65 %/);
     expect(text).toMatch(/❯   ★ work +█░░░░ +12 % +███░░░░░░░ +30 %/);
     expect(text).toMatch(/✓ ★ pro +— +██░░░░░░░░ +23 %/);
-    expect(text).toContain('↑↓ Move  Enter Switch  R Reauthorize  Q Quit  Esc Cancel');
+    expect(text).toContain('↑↓ Move  Enter Switch  R Reauthorize  Q Quit');
   });
 
   it('skips an already active recommendation and wraps the arrow keys across groups', async () => {
@@ -99,7 +99,7 @@ describe('interactive account picker', () => {
     tty.input.write('rR\r\x1b[B\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/blocked' });
     expect(initial).toContain('No recommendation');
-    expect(initial).toContain('↑↓ Move  Q Quit  Esc Cancel');
+    expect(initial).toContain('↑↓ Move  Q Quit');
     expect(initial).not.toMatch(/Enter|R Reauthorize/);
     const text = tty.screen();
     expect(text).toContain('No recommendation');
@@ -272,7 +272,7 @@ describe('interactive account picker', () => {
     tty.input.write('q');
     expect(await resumed).toBeNull();
     expect(frame).toContain('❯ ! work');
-    expect(frame).toContain('…\n  ↑↓ Move  Enter Reauthorize & switch\n  R Reauthorize  Q Quit  Esc Cancel');
+    expect(frame).toContain('…\n  ↑↓ Move  Enter Reauthorize & switch\n  R Reauthorize  Q Quit');
     expect(frame.split('\n').length).toBeLessThanOrEqual(8);
     expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
   });
@@ -325,7 +325,7 @@ describe('interactive account picker', () => {
     tty.output.emit('resize');
     tty.input.write('r\r');
     const narrow = tty.screen();
-    tty.output.columns = 50;
+    tty.output.columns = 45;
     tty.output.rows = 8;
     tty.output.emit('resize');
     const resized = tty.screen();
@@ -335,7 +335,7 @@ describe('interactive account picker', () => {
     expect(resized).toContain('❯ ★ account-19');
     expect(resized).toContain('Enter Switch\n  R Reauthorize');
     expect(resized.split('\n').length).toBeLessThanOrEqual(8);
-    expect(resized.split('\n').every((line) => line.length < 50)).toBe(true);
+    expect(resized.split('\n').every((line) => line.length < 45)).toBe(true);
   });
 
   it('scrolls between the advice and tools on a short terminal without selecting a heading', async () => {
@@ -364,6 +364,160 @@ describe('interactive account picker', () => {
     tty.input.isTTY = false;
     await expect(pickAccount(accounts, new Set(), now, 'none', tty.streams)).rejects.toThrow('requires a terminal');
     expect(tty.output.read()).toBeNull();
+  });
+});
+
+describe('adding an account', () => {
+  const addable = ['claude', 'chatgpt', 'grok'] as const;
+  const MENU = '  Add account:  1 Claude  2 ChatGPT  3 Grok  Esc Back';
+  const footer = (frame: string) => frame.split('\n').at(-1);
+
+  it.each(['a', 'A'])('offers the services on %s and keeps the table', async (key) => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable });
+    const before = tty.screen();
+    tty.input.write(key);
+    const menu = tty.screen();
+    tty.input.write('2');
+    expect(await picking).toEqual({ action: 'add', provider: 'chatgpt', id: 'claude/work' });
+    expect(footer(before)).toBe('  ↑↓ Move  Enter Switch  R Reauthorize  A Add  Q Quit');
+    expect(footer(menu)).toBe(MENU);
+    expect(menu).toContain('❯ ★ work');
+    expect(tty.input.isRaw).toBe(false);
+  });
+
+  it.each([['+', 'claude'], ['ě', 'chatgpt'], ['š', 'grok']])('takes the unshifted Czech digit key %s', async (key, provider) => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable });
+    tty.input.write('a' + key);
+    expect(await picking).toMatchObject({ action: 'add', provider });
+  });
+
+  it('goes back to the table on Esc and ignores the other keys in the choice', async () => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable, notice: 'Login failed' });
+    expect(tty.screen()).toContain('Login failed');
+    tty.input.write('a49r\r\x1b[B');
+    const menu = tty.screen();
+    expect(footer(menu)).toBe(MENU);
+    expect(menu).not.toContain('Login failed');
+    tty.input.write('\x1b');
+    // Node waits for the rest of an escape sequence before it reports a lone Esc.
+    await vi.waitFor(() => expect(tty.screen()).toContain('Enter Switch'), { timeout: 3_000 });
+    tty.input.write('1\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/work' });
+  });
+
+  it.each(['q', '\x03'])('quits from the choice on %j', async (key) => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable });
+    tty.input.write('a' + key);
+    expect(await picking).toBeNull();
+  });
+
+  it('does not ask when there is only one service', async () => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable: ['claude'] });
+    tty.input.write('a');
+    expect(await picking).toEqual({ action: 'add', provider: 'claude', id: 'claude/work' });
+  });
+
+  it('has neither the key nor the hint without services', async () => {
+    const tty = terminal();
+    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    tty.input.write('a1\r');
+    expect(await picking).toEqual({ action: 'switch', id: 'claude/work' });
+    expect(tty.screen()).not.toContain('A Add');
+  });
+
+  it('opens without accounts and says how to add one', async () => {
+    const tty = terminal();
+    const tools = [
+      { id: 'claude' as const, installed: '2.1.330', latest: '2.1.341', updateAvailable: true },
+    ];
+    const live = {
+      intervalMs: 60_000, now: () => now, updatedAt: now, checkedAt: now,
+      load: async () => { throw new Error('Unexpected load'); },
+    };
+    const picking = pickAccount([], new Set(), now, 'none', { ...tty.streams, addable, tools, live });
+    const frame = tty.screen();
+    tty.input.write('\r\x1b[Br\x1b[Aa3');
+    expect(await picking).toEqual({ action: 'add', provider: 'grok' });
+    expect(frame).toMatch(/^╭─ Tools ─+ 1 update · aiu update ─╮/);
+    expect(frame).not.toMatch(/Use now|Accounts|❯|Updated/);
+    expect(frame.split('\n').slice(-2)).toEqual([
+      'No accounts yet. Press A to add one.', '  A Add  Space Refresh  Q Quit',
+    ]);
+  });
+
+  it('closes at once when there is neither an account nor a service', async () => {
+    const tty = terminal();
+    expect(await pickAccount([], new Set(), now, 'none', tty.streams)).toBeNull();
+    expect(tty.readOutput()).toBe('');
+  });
+
+  it('keeps one footer line on 80 columns, with the Space hint', async () => {
+    const live = {
+      intervalMs: 60_000, now: () => now, updatedAt: now, checkedAt: now,
+      load: async () => { throw new Error('Unexpected load'); },
+    };
+    for (const active of [new Set<string>(), new Set(['claude/work', 'chatgpt/pro', 'grok/main'])]) {
+      const tty = terminal();
+      tty.output.columns = 80;
+      const picking = pickAccount(accounts, active, now, 'none', { ...tty.streams, addable, live });
+      const frame = tty.screen();
+      tty.input.write('q');
+      await picking;
+      expect(footer(frame)).toMatch(/^ {2}↑↓ Move .* R Reauthorize {2}A Add {2}Space Refresh {2}Q Quit$/);
+      expect(footer(frame)!.length).toBeLessThan(80);
+    }
+  });
+
+  it('wraps the controls and the choice on a 38×8 screen, where Esc still quits when even that is too large', async () => {
+    const tty = terminal();
+    tty.output.columns = 38;
+    tty.output.rows = 8;
+    const rows = [{ ...failed('claude', 'work', 'Login expired'), loginRequired: true as const }];
+    const picking = pickAccount(rows, new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/work', addable });
+    const controls = tty.screen();
+    tty.input.write('a');
+    const menu = tty.screen();
+    tty.output.columns = 20;
+    tty.output.emit('resize');
+    tty.input.write('1'); // Not visible, so it must not start a login.
+    const tiny = tty.screen();
+    tty.input.end('\x1b');
+    expect(await picking).toBeNull();
+    expect(controls).toContain('  ↑↓ Move  Enter Reauthorize & switch\n  R Reauthorize  A Add  Q Quit');
+    expect(menu).toContain('\n  Add account:  1 Claude  2 ChatGPT\n  3 Grok  Esc Back');
+    expect(tiny).toContain('Enlarge terminal or press Esc');
+    for (const frame of [controls, menu]) {
+      expect(frame.split('\n').length).toBeLessThanOrEqual(8);
+      expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
+    }
+  });
+
+  it('keeps the choice open when a load finishes, also one that brings the first account', async () => {
+    vi.useFakeTimers({ now });
+    try {
+      const tty = terminal();
+      const load = vi.fn<LiveRefresh['load']>(async () => ({
+        usages: accounts, activeIds: new Set(), updatedAt: new Date(), checkedAt: new Date(),
+      }));
+      const live = { intervalMs: 60_000, now: () => new Date(), updatedAt: now, checkedAt: now, load };
+      const picking = pickAccount([], new Set(), now, 'none', { ...tty.streams, addable, live });
+      tty.input.write('a');
+      tty.screen();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(load).toHaveBeenCalledOnce();
+      const frame = tty.screen();
+      expect(frame).toContain('❯ ★ work');
+      expect(frame).toContain(MENU);
+      tty.input.write('1');
+      expect(await picking).toEqual({ action: 'add', provider: 'claude', id: 'claude/work' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -399,7 +553,7 @@ describe('live refresh', () => {
     tty.input.write('q');
     expect(await picking).toBeNull();
     expect(top(first)).toMatch(/^╭─ Use now ─+ Updated 0s ago · refresh in 1m 0s ─╮$/);
-    expect(first).toContain('R Reauthorize  Space Refresh  Q Quit  Esc Cancel');
+    expect(first).toContain('R Reauthorize  Space Refresh  Q Quit');
     expect(tick).toMatch(/^╭─ Use now ─+ Updated 1s ago · refresh in 59s ─╮$/);
     expect(load).not.toHaveBeenCalled();
   });
@@ -555,7 +709,7 @@ describe('live refresh', () => {
     const empty = tty.screen();
     tty.input.write('q');
     expect(await picking).toBeNull();
-    expect(empty).toContain('  ↑↓ Move  Space Refresh  Q Quit  Esc Cancel');
+    expect(empty).toContain('\n  Space Refresh  Q Quit');
     expect(empty).not.toContain('❯');
   });
 
@@ -690,7 +844,7 @@ describe('live refresh', () => {
     await settle();
     tty.input.write(' q');
     await picking;
-    expect(frame).toContain('  ↑↓ Move  Enter Switch\n  R Reauthorize  Q Quit  Esc Cancel');
+    expect(frame).toContain('  ↑↓ Move  Enter Switch\n  R Reauthorize  Q Quit');
     expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
     expect(load).toHaveBeenCalledOnce();
   });

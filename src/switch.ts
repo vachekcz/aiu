@@ -1,4 +1,4 @@
-import type { pickAccount, PickerAction, PickerData } from './picker.ts';
+import type { AccountAction, pickAccount, PickerData } from './picker.ts';
 import { findProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
 import { formatElapsed, type ColorMode } from './render.ts';
@@ -108,8 +108,17 @@ function remaining(usage: AccountUsage): string {
 
 type Reauthorize = (account: Account) => Promise<{ usage: AccountUsage; cancelled: boolean }>;
 
+/** The logins a picker can start. Each runs after the picker has closed and given the terminal back. */
+export interface Logins {
+  reauthorize: Reauthorize;
+  /** Resolves with the account and a line that says what happened to it. */
+  add: (provider: ProviderId) => Promise<{ id: string; notice: string }>;
+  /** Services an account can be added for. */
+  services: readonly ProviderId[];
+}
+
 async function selectAccount(
-  deps: SwitchDeps, state: UsageState, { id, action }: PickerAction, mode: 'picker' | 'direct' | 'auto', reauthorize: Reauthorize,
+  deps: SwitchDeps, state: UsageState, { id, action }: AccountAction, mode: 'picker' | 'direct' | 'auto', reauthorize: Reauthorize,
 ) {
   const allowLogin = mode !== 'auto' && deps.interactive;
   const { activeIds, usages, manualLogins } = state;
@@ -164,30 +173,43 @@ const pickerData = (state: UsageState, failure?: string): PickerData => ({
 });
 
 export async function pickAndSwitch(
-  deps: SwitchDeps, state: UsageState, reauthorize: Reauthorize, reload?: (context: Reload) => Promise<UsageState>,
+  deps: SwitchDeps, state: UsageState, logins: Logins,
+  /** Without a context it also checks again which profiles are active. */
+  reload: (context?: Reload) => Promise<UsageState>,
 ): Promise<number> {
   let selectedId: string | undefined;
   let notice: string | undefined;
+  const adopt = (fresh: UsageState): string | undefined => {
+    const merged = mergeRefresh(state, fresh);
+    Object.assign(state, merged.state);
+    return merged.failure;
+  };
   /** Loads the limits again for the open picker and keeps `state` in step with what it shows. */
-  const load = reload && (async (signal: AbortSignal, manual = false): Promise<PickerData> => {
+  const load = async (signal: AbortSignal, manual = false): Promise<PickerData> => {
     const fresh = await reload({ signal, manual, activeIds: state.activeIds });
     // The picker closed meanwhile and aborted the requests, so these rows say nothing.
     if (signal.aborted) return pickerData(state);
-    const merged = mergeRefresh(state, fresh);
-    Object.assign(state, merged.state);
-    return pickerData(state, merged.failure);
-  });
+    return pickerData(state, adopt(fresh));
+  };
   while (true) {
-    const live = load && {
+    const live = {
       intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, failed: hasFailed(state), failure: refreshFailure(staleRows(state.usages)), load,
     };
     const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
-      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, ...(live ? { live } : {}),
+      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, live, addable: logins.services,
     });
     if (!choice) return 0;
     selectedId = choice.id;
     try {
-      const result = await selectAccount(deps, state, choice, 'picker', reauthorize);
+      if (choice.action === 'add') {
+        const added = await logins.add(choice.provider);
+        selectedId = added.id;
+        notice = added.notice;
+        // The CLI may already be signed in to the new account, so the active marks are checked too.
+        adopt(await reload());
+        continue;
+      }
+      const result = await selectAccount(deps, state, choice, 'picker', logins.reauthorize);
       if (result === 'renewed') {
         notice = `✓ Reauthorized ${choice.id}. Limits updated.`;
         continue;
@@ -203,7 +225,7 @@ export async function pickAndSwitch(
 export async function switchCommand(
   deps: SwitchDeps, argument: string | undefined, auto: boolean,
   load: (provider: ProviderId | undefined, includeTools: boolean, reload?: Reload) => Promise<UsageState>,
-  reauthorize: Reauthorize,
+  logins: Logins,
 ): Promise<number> {
   const [name, label, ...extra] = argument?.split('/') ?? [];
   const tool = name && resolveToolId(name);
@@ -218,12 +240,15 @@ export async function switchCommand(
   const provider = tool === 'codex' ? 'chatgpt' : tool || undefined;
   const state = await load(provider, !label && !auto);
   const { usages } = state;
+  if (!auto && !label) {
+    const services = logins.services.filter((id) => !provider || id === provider);
+    return pickAndSwitch(deps, state, { ...logins, services }, (reload) => load(provider, false, reload));
+  }
   if (!usages.length) {
-    const login = provider === 'grok' ? 'grok login' : `aiu login ${provider ?? '<provider>'}`;
+    const login =provider === 'grok' ? 'grok login' : `aiu login ${provider ?? '<provider>'}`;
     deps.err(`No accounts yet. Add one with: ${login}`);
     return 1;
   }
-  if (!auto && !label) return pickAndSwitch(deps, state, reauthorize, (reload) => load(provider, false, reload));
   const targets: string[] = [];
   if (auto) {
     const advice = recommend(usages, deps.now()).providers;
@@ -251,7 +276,7 @@ export async function switchCommand(
   let switched = false;
   for (const id of targets) {
     try {
-      const result = await selectAccount(deps, state, { action: 'switch', id }, auto ? 'auto' : 'direct', reauthorize);
+      const result = await selectAccount(deps, state, { action: 'switch', id }, auto ? 'auto' : 'direct', logins.reauthorize);
       if (result === 'switched') switched = true;
       if (result === 'unapplied') failed = true;
     } catch (error) {

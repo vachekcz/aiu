@@ -237,11 +237,11 @@
 <text x="148.6" y="501.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Switch</text>
 <text x="211.0" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">R</text>
 <text x="226.6" y="501.0" textLength="85.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Reauthorize</text>
-<text x="328.0" y="501.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Space</text>
-<text x="374.8" y="501.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Refresh</text>
-<text x="445.0" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Q</text>
-<text x="460.6" y="501.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Quit</text>
-<text x="507.4" y="501.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Esc</text>
-<text x="538.6" y="501.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Cancel</text>
+<text x="328.0" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">A</text>
+<text x="343.6" y="501.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Add</text>
+<text x="382.6" y="501.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Space</text>
+<text x="429.4" y="501.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Refresh</text>
+<text x="499.6" y="501.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Q</text>
+<text x="515.2" y="501.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">Quit</text>
 </g>
 </svg>

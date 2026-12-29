@@ -2,16 +2,19 @@ import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { ReadStream, WriteStream } from 'node:tty';
 import { stripVTControlCharacters } from 'node:util';
-import { layoutOverview, renderPicker, type ColorMode, type RefreshStatus } from './render.ts';
+import { layoutOverview, PROVIDER_NAMES, renderPicker, type ColorMode, type RefreshStatus } from './render.ts';
 import type { ToolStatus } from './tools.ts';
-import { accountId, needsLogin, type AccountUsage } from './types.ts';
+import { accountId, needsLogin, type AccountUsage, type ProviderId } from './types.ts';
 
 const OPEN = '\x1b[?1049h\x1b[?25l';
 const CLOSE = '\x1b[0m\x1b[?25h\x1b[?1049l';
 const MOVE = '  ↑↓ Move';
-const QUIT = '  Q Quit  Esc Cancel';
+const QUIT = '  Q Quit';
+const ADD = '  A Add';
 const RENEW_AND_SWITCH = '  Enter Reauthorize & switch';
 const REFRESH = '  Space Refresh';
+/** What the digit keys type on a Czech keyboard without Shift. */
+const CZECH_DIGITS = ['+', 'ě', 'š'];
 const TICK_MS = 1_000;
 /** A held Space repeats many times a second. Limits this fresh would not differ, so spare the services. */
 const MIN_RELOAD_GAP_MS = 2_000;
@@ -52,27 +55,56 @@ interface PickerOptions {
   notice?: string;
   manualLogins?: ReadonlyMap<string, string>;
   live?: LiveRefresh;
+  /** Services A can add an account for. With any, the picker also opens without accounts. */
+  addable?: readonly ProviderId[];
 }
 
-export interface PickerAction {
+export interface AccountAction {
   action: 'switch' | 'reauthorize';
   id: string;
 }
 
+export interface AddAction {
+  action: 'add';
+  provider: ProviderId;
+  /** The selected row, to come back to when nothing is added. */
+  id?: string;
+}
+
+export type PickerAction = AccountAction | AddAction;
+
 /** Notices come from providers and the network: keep them on one line and free of control codes. */
 const clean = (text: string): string => stripVTControlCharacters(text).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim();
 
-function controls(
-  usage: AccountUsage | undefined, active: boolean, manualLogin: string | undefined, width: number, live: boolean,
-): string[] {
+interface ControlsContext {
+  /** No account at all, so there is nothing to move between. */
+  empty: boolean;
+  active: boolean;
+  manualLogin: string | undefined;
+  width: number;
+  live: boolean;
+  canAdd: boolean;
+}
+
+function controls(usage: AccountUsage | undefined, { empty, active, manualLogin, width, live, canAdd }: ControlsContext): string[] {
   // Space works without its hint, so the hint only takes room a line already has.
-  const refresh = (line: string) => (live && line.length + REFRESH.length + QUIT.length <= width ? REFRESH : '');
-  if (!usage) return [MOVE + refresh(MOVE) + QUIT];
+  const finish = (line: string) => line + (live && line.length + REFRESH.length + QUIT.length <= width ? REFRESH : '') + QUIT;
+  const add = canAdd ? ADD : '';
+  if (!usage) return [finish((empty ? '' : MOVE) + add)];
   const login = manualLogin ? '  Enter Show login command' : RENEW_AND_SWITCH;
   const left = MOVE + (needsLogin(usage) ? login : active ? '  ✓ Already active' : '  Enter Switch');
-  const reauthorize = manualLogin ? '' : '  R Reauthorize';
-  if (left.length + reauthorize.length + QUIT.length > width) return [left, reauthorize + refresh(reauthorize) + QUIT];
-  return [left + reauthorize + refresh(left + reauthorize) + QUIT];
+  const actions = (manualLogin ? '' : '  R Reauthorize') + add;
+  if (left.length + actions.length + QUIT.length > width) return [left, finish(actions)];
+  return [finish(left + actions)];
+}
+
+/** Replaces the controls while the user picks the service of a new account. */
+function serviceChoice(services: readonly ProviderId[], width: number): string[] {
+  const parts = ['  Add account:', ...services.map((id, index) => `  ${index + 1} ${PROVIDER_NAMES[id]}`), '  Esc Back'];
+  return parts.reduce<string[]>((lines, part) => {
+    const last = lines.at(-1);
+    return last !== undefined && last.length + part.length <= width ? [...lines.slice(0, -1), last + part] : [...lines, part];
+  }, []);
 }
 
 /** Resume after reauthorization, otherwise preselect a recommendation or wait for an arrow key. */
@@ -81,7 +113,7 @@ export async function pickAccount(
   activeIds: ReadonlySet<string>,
   now: Date,
   color: ColorMode,
-  { input = process.stdin, output = process.stdout, tools, selectedId, notice, manualLogins, live }: PickerOptions = {},
+  { input = process.stdin, output = process.stdout, tools, selectedId, notice, manualLogins, live, addable = [] }: PickerOptions = {},
 ): Promise<PickerAction | null> {
   let data: PickerData = {
     usages, activeIds, manualLogins, updatedAt: live?.updatedAt ?? now, checkedAt: live?.checkedAt ?? now, failed: live?.failed,
@@ -99,12 +131,14 @@ export async function pickAccount(
     const { panels, choices, recommended } = layoutOverview(rows, live?.now() ?? now, { activeIds: data.activeIds, tools, width });
     const next = choices.findIndex((id) => recommended.has(id) && !data.activeIds.has(id));
     const initial = next >= 0 ? next : choices.findIndex((id) => recommended.has(id));
-    const status = initial < 0 ? 'No recommendation. Use ↑↓ to pick.' : next < 0 ? 'All recommendations already active.' : '';
+    const status = !choices.length ? `No accounts yet.${addable.length ? ' Press A to add one.' : ''}`
+      : initial < 0 ? 'No recommendation. Use ↑↓ to pick.'
+        : next < 0 ? 'All recommendations already active.' : '';
     const byId = new Map(data.usages.map((usage) => [accountId(usage.account), usage]));
     return { panels, choices, byId, initial, status };
   };
   let view = build();
-  if (view.choices.length === 0) return null;
+  if (view.choices.length === 0 && !addable.length) return null;
   if (!input.isTTY || !output.isTTY) throw new Error('Interactive switching requires a terminal. Use aiu switch <provider>/<label>.');
 
   let selected = view.choices.findIndex((id) => id === selectedId);
@@ -119,11 +153,18 @@ export async function pickAccount(
 
   let message = clean(notice ?? live?.failure ?? '');
   let messageFromLoad = !notice && !!live?.failure;
+  const clearMessage = () => {
+    message = '';
+    messageFromLoad = false;
+  };
+  /** The footer offers the services for a new account. */
+  let choosingService = false;
   let loading = false;
   const closed = new AbortController();
   const dueAt = () => data.checkedAt.getTime() + (live?.intervalMs ?? 0);
   const refreshStatus = (): RefreshStatus | undefined => {
-    if (!live) return undefined;
+    // Without rows there is no age to show, and the border belongs to the tools.
+    if (!live || !view.choices.length) return undefined;
     const at = live.now().getTime();
     return { ageMs: at - data.updatedAt.getTime(), nextMs: loading ? null : dueAt() - at, failed: data.failed ?? data.updatedAt < data.checkedAt };
   };
@@ -149,8 +190,15 @@ export async function pickAccount(
       rebuild();
     }
     const id = view.choices[selected];
-    const feedback = message.length > width ? message.slice(0, width - 1) + '…' : message || view.status;
-    const footer = controls(view.byId.get(id), data.activeIds.has(id), data.manualLogins?.get(id), width, !!live);
+    const feedback = message.length > width ? message.slice(0, width - 1) + '…' : message || (choosingService ? '' : view.status);
+    const footer = choosingService ? serviceChoice(addable, width) : controls(view.byId.get(id), {
+      empty: !view.choices.length,
+      active: data.activeIds.has(id),
+      manualLogin: data.manualLogins?.get(id),
+      width,
+      live: !!live,
+      canAdd: addable.length > 0,
+    });
     let height = (output.rows || 24) - footer.length - 1;
     const body = renderPicker(view.panels, color, width, height, id, refreshStatus());
     const showFeedback = !!feedback || body.length <= height;
@@ -206,14 +254,31 @@ export async function pickAccount(
   };
 
   return runPicker(input, output, draw, (key) => {
+    const plain = !key.ctrl && !key.meta;
+    const id = view.choices[selected];
+    // A screen too small for the choice asks for Esc to quit, so there it does.
+    if (key.name === 'escape' && choosingService && !small()) {
+      choosingService = false;
+      return draw();
+    }
+    if (key.name === 'escape' || (plain && key.name === 'q')) return null;
     if (small()) return;
-    if (live && key.name === 'space' && !key.ctrl && !key.meta) {
+    if (choosingService) {
+      const provider = plain ? addable[CZECH_DIGITS.indexOf(key.sequence ?? '')] ?? addable[Number(key.name) - 1] : undefined;
+      return provider && { action: 'add', provider, id };
+    }
+    if (plain && key.name === 'a' && addable.length) {
+      if (addable.length === 1) return { action: 'add', provider: addable[0]!, id };
+      choosingService = true;
+      clearMessage();
+      return draw();
+    }
+    if (live && key.name === 'space' && plain) {
       if (live.now().getTime() - data.checkedAt.getTime() >= MIN_RELOAD_GAP_MS) refresh(true);
       return;
     }
-    const id = view.choices[selected];
     if (id && (key.name === 'return' || key.name === 'enter')) return { action: 'switch', id };
-    if (id && !key.ctrl && !key.meta && key.name === 'r' && !data.manualLogins?.has(id)) return { action: 'reauthorize', id };
+    if (id && plain && key.name === 'r' && !data.manualLogins?.has(id)) return { action: 'reauthorize', id };
     if (key.name !== 'up' && key.name !== 'down') return;
     const direction = key.name === 'up' ? -1 : 1;
     if (offset + direction >= 0 && offset + direction <= maxOffset) {
@@ -224,8 +289,7 @@ export async function pickAccount(
         ? (selected <= 0 ? view.choices.length - 1 : selected - 1)
         : (selected + 1) % view.choices.length;
     }
-    message = '';
-    messageFromLoad = false;
+    clearMessage();
     draw();
   }, live && { tick, close: () => closed.abort() });
 }
@@ -235,16 +299,16 @@ async function runPicker(
   input: ReadStream,
   output: WriteStream,
   draw: () => void,
-  onKey: (key: Key) => PickerAction | void,
+  /** Null quits, undefined keeps the picker open. */
+  onKey: (key: Key) => PickerAction | null | void,
   timer?: { tick: () => void; close: () => void },
 ): Promise<PickerAction | null> {
   const { promise, resolve } = Promise.withResolvers<PickerAction | null>();
   const cancel = () => resolve(null);
   const handleKey = (_text: string, key: Key) => {
-    const plain = !key.ctrl && !key.meta;
-    if (key.name === 'escape' || (plain && key.name === 'q') || (key.ctrl && (key.name === 'c' || key.name === 'd'))) return cancel();
+    if (key.ctrl && (key.name === 'c' || key.name === 'd')) return cancel();
     const action = onKey(key);
-    if (action) resolve(action);
+    if (action !== undefined) resolve(action);
   };
 
   const raw = input.isRaw;

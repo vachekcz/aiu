@@ -606,6 +606,7 @@ describe('help and unknown input', () => {
     expect(stdout).toContain('pnpm run setup:shell');
     expect(stdout).toMatch(/Enter +Switch profiles/);
     expect(stdout).toMatch(/R +Renew .* without switching/);
+    expect(stdout).toMatch(/A +Add an account/);
     expect(stdout).toMatch(/Space +Load the limits again now/);
     expect(stdout).toContain('loads the limits again every minute');
     expect(stdout).toContain('aiu switch [provider] --auto');
@@ -687,12 +688,9 @@ describe('aiu switch', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
-  it('stays non-interactive when piped, or when there are no accounts', async () => {
+  it('stays non-interactive when piped', async () => {
     expect(await main([], { ...options, interactive: false })).toBe(0);
     expect(stdout).toContain('Accounts');
-    accounts = [];
-    expect(await main([], options)).toBe(0);
-    expect(stdout).toContain('No accounts yet');
     expect(pick).not.toHaveBeenCalled();
   });
 
@@ -1012,8 +1010,213 @@ describe('aiu switch', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  describe('adding an account from the picker', () => {
+    let answers: (string | Error)[];
+    let questions: string[];
+    let printed: string[];
+    const signInAs = (identity: string | undefined, service: 'claude' | 'chatgpt' = 'claude') => {
+      options.providers![service]!.login = async () => ({ credentials: { token: 'new' }, ...(identity ? { identity } : {}) });
+    };
+    /** Adds an account of the service and returns what the picker reopened with. */
+    const add = async (provider: Account['provider'], id = 'claude/main') => {
+      pick.mockResolvedValueOnce({ action: 'add', provider, id });
+      expect(await main([], options)).toBe(0);
+      expect(pick).toHaveBeenCalledTimes(2);
+      const [rows, active, , , context] = pick.mock.calls[1]!;
+      return { ids: rows.map((row) => accountId(row.account)), rows, active, context: context! };
+    };
+    const untouched = () => {
+      expect([...credentials.keys()]).toEqual(['claude/main', 'claude/other', 'chatgpt/pro']);
+      expect([...credentials.values()]).toEqual([{ token: 'main' }, { token: 'other' }, { token: 'pro' }]);
+      expect(accounts.map(accountId)).toEqual(['claude/main', 'claude/other', 'chatgpt/pro']);
+    };
+
+    beforeEach(() => {
+      answers = [];
+      questions = [];
+      printed = [];
+      options.io = {
+        print: (message) => void printed.push(message),
+        prompt: async (question) => {
+          questions.push(question);
+          const answer = answers.shift();
+          if (answer === undefined) throw new Error(`Unexpected question: ${question}`);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+        openUrl: async () => undefined,
+      };
+    });
+
+    it('saves the login under its e-mail and returns to the new row with its limits', async () => {
+      signInAs('New@Example.com');
+      toolVersions.claude = '2.1.330 (Claude Code)';
+      const { rows, ids, context } = await add('claude');
+      expect(pick.mock.calls[0]![4]).toMatchObject({ addable: ['claude', 'chatgpt'] });
+      expect(credentials.get('claude/new@example.com')).toEqual({ token: 'new' });
+      expect(accounts.at(-1)).toEqual({ provider: 'claude', label: 'new@example.com', identity: 'New@Example.com' });
+      expect(rows[ids.indexOf('claude/new@example.com')]).toMatchObject({ status: 'ok', limits: [{ percent: 15 }] });
+      expect(context).toMatchObject({
+        selectedId: 'claude/new@example.com', notice: '✓ Added claude/new@example.com.',
+        tools: [expect.objectContaining({ id: 'claude', installed: '2.1.330' })],
+      });
+      expect(questions).toEqual([]);
+      expect(apply).not.toHaveBeenCalled();
+      expect(options.profiles!.login).not.toHaveBeenCalled();
+    });
+
+    it('marks the new account active when the CLI is signed in to it', async () => {
+      signInAs('new@example.com');
+      const email = options.profiles!.email;
+      options.profiles!.email = async (service, home) => (service === 'claude' ? 'new@example.com' : email(service, home));
+      expect((await add('claude')).active).toEqual(new Set(['claude/new@example.com']));
+      expect(pick.mock.calls[0]![1]).toEqual(new Set());
+    });
+
+    it('asks before renewing an account that is already added', async () => {
+      signInAs('Me@Example.com');
+      answers = [''];
+      const { context, ids } = await add('claude', 'claude/other');
+      expect(questions).toEqual([expect.stringContaining('Press Enter to renew claude/main')]);
+      expect(printed.join('\n')).toMatch(/me@example\.com.*already added as claude\/main.*switch accounts in the browser/s);
+      expect(credentials.get('claude/main')).toEqual({ token: 'new' });
+      expect(ids).toHaveLength(3);
+      expect(context).toMatchObject({ selectedId: 'claude/main', notice: '✓ Renewed the login of claude/main.' });
+    });
+
+    it('adds a second account with the same e-mail under a new label, asking again about unusable ones', async () => {
+      signInAs('me@example.com');
+      answers = ['Bad Name', 'other', ' Team '];
+      const { context } = await add('claude');
+      expect(questions).toHaveLength(3);
+      expect(printed.join('\n')).toMatch(/Invalid label.*claude\/other already exists/s);
+      expect(credentials.get('claude/main')).toEqual({ token: 'main' });
+      expect(credentials.get('claude/other')).toEqual({ token: 'other' });
+      expect(credentials.get('claude/team')).toEqual({ token: 'new' });
+      expect(context).toMatchObject({ selectedId: 'claude/team', notice: '✓ Added claude/team.' });
+    });
+
+    it('does not replace the login of a different subscription with the same e-mail', async () => {
+      signInAs('pro@example.com', 'chatgpt');
+      options.providers!.chatgpt!.sameSubscription = () => false;
+      answers = ['', 'team'];
+      const { context } = await add('chatgpt');
+      expect(printed.join('\n')).toContain('chatgpt/pro is a different subscription');
+      expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });
+      expect(context.selectedId).toBe('chatgpt/team');
+    });
+
+    it('has no default when several accounts use the e-mail', async () => {
+      accounts.push({ provider: 'claude', label: 'team', identity: 'me@example.com' });
+      signInAs('me@example.com');
+      answers = ['', 'team'];
+      const { context } = await add('claude');
+      expect(printed.join('\n')).toContain('(main, team)');
+      expect(questions[0]).not.toContain('Press Enter');
+      expect(credentials.get('claude/main')).toEqual({ token: 'main' });
+      expect(credentials.get('claude/team')).toEqual({ token: 'new' });
+      expect(context.notice).toBe('✓ Renewed the login of claude/team.');
+    });
+
+    it.each([
+      ['no e-mail', undefined],
+      ['an e-mail too long for a label', `${'a'.repeat(60)}@example.com`],
+    ])('asks for a label after a login with %s', async (_name, identity) => {
+      signInAs(identity);
+      answers = ['work'];
+      expect((await add('claude')).context.selectedId).toBe('claude/work');
+      expect(credentials.get('claude/work')).toEqual({ token: 'new' });
+    });
+
+    it('never takes over a label that spells the e-mail but belongs to another account', async () => {
+      accounts[1] = { provider: 'claude', label: 'new@example.com', identity: 'other@example.com' };
+      signInAs('new@example.com');
+      answers = ['new'];
+      expect((await add('claude')).context.selectedId).toBe('claude/new');
+      expect(accounts.map(accountId)).toContain('claude/new@example.com');
+    });
+
+    it('asks for the label of a Grok session before its cookie', async () => {
+      const login = vi.fn<Provider<unknown>['login']>(async () => {
+        expect(questions).toHaveLength(2);
+        return { credentials: { token: 'cookie' } };
+      });
+      accounts.push({ provider: 'grok', label: 'web' });
+      options.providers!.grok = { ...(fakeProvider as Provider<unknown>), id: 'grok', reportsIdentity: undefined, login };
+      answers = ['web', 'work'];
+      const { context } = await add('grok');
+      expect(printed.join('\n')).toMatch(/grok login.*grok\/web already exists/s);
+      expect(credentials.has('grok/web')).toBe(false);
+      expect(credentials.get('grok/work')).toEqual({ token: 'cookie' });
+      expect(context).toMatchObject({ selectedId: 'grok/work', notice: '✓ Added grok/work.' });
+    });
+
+    it.each(['failed login', 'cancelled question', 'Ctrl+C in the browser step', 'failed save', 'failed account list'])(
+      'returns to the row it was on and changes nothing after a %s', async (reason) => {
+        signInAs(reason === 'cancelled question' ? 'me@example.com' : 'new@example.com');
+        answers = [new Error('confidential response')];
+        const provider = options.providers!.claude!;
+        if (reason === 'failed login') provider.login = async () => { throw new Error('confidential response'); };
+        if (reason === 'Ctrl+C in the browser step') {
+          provider.login = async (loginIO) => {
+            process.emit('SIGINT', 'SIGINT');
+            expect(loginIO.signal?.aborted).toBe(true);
+            return { credentials: { token: 'new' }, identity: 'new@example.com' };
+          };
+        }
+        if (reason === 'failed save') options.saveCredentials = async () => { throw new Error('Keychain unavailable'); };
+        if (reason === 'failed account list') options.upsertAccount = async () => { throw new Error('disk full'); };
+        const { context } = await add('claude', 'claude/other');
+        untouched();
+        expect(context.selectedId).toBe('claude/other');
+        expect(context.notice).toMatch(/No account added|Keychain unavailable|disk full/);
+        expect(context.notice).not.toContain('confidential response');
+        expect(process.listenerCount('SIGINT')).toBe(0);
+      },
+    );
+
+    it('keeps the limits on screen when loading them after the login fails', async () => {
+      signInAs('new@example.com');
+      pick.mockImplementationOnce(async () => {
+        options.providers!.claude!.fetchUsage = async () => { throw new Error('Offline'); };
+        return { action: 'add', provider: 'claude', id: 'claude/main' };
+      });
+      expect(await main([], options)).toBe(0);
+      const rows = new Map(pick.mock.calls[1]![0].map((row) => [accountId(row.account), row]));
+      expect(rows.get('claude/main')).toMatchObject({ status: 'ok', limits: [{ percent: 100 }] });
+      expect(rows.get('claude/new@example.com')).toMatchObject({ status: 'error', message: 'Offline' });
+      expect(pick.mock.calls[1]![4]!.notice).toBe('✓ Added claude/new@example.com.');
+    });
+
+    it.each([['claude', 'claude'], ['codex', 'chatgpt']])('offers only the filtered service of aiu switch %s', async (name, service) => {
+      expect(await main(['switch', name], options)).toBe(0);
+      expect(pick.mock.calls[0]![4]!.addable).toEqual([service]);
+    });
+
+    it.each([[[]], [['switch']], [['switch', 'claude']]])('opens the picker without any account (args: %j)', async (argv) => {
+      accounts = [];
+      signInAs('new@example.com');
+      pick.mockResolvedValueOnce({ action: 'add', provider: 'claude' });
+      expect(await main(argv, options)).toBe(0);
+      expect(pick.mock.calls[0]![0]).toEqual([]);
+      expect(pick.mock.calls[1]![0]).toMatchObject([{ account: { label: 'new@example.com' }, status: 'ok' }]);
+      expect(stdout + stderr).toBe('');
+    });
+
+    it('still prints how to add the first account outside the picker', async () => {
+      accounts = [];
+      expect(await main(['-p'], options)).toBe(0);
+      expect(await main([], { ...options, interactive: false })).toBe(0);
+      expect(stdout.match(/No accounts yet\. Add one with: aiu login/g)).toHaveLength(2);
+      expect(await main(['switch', '--auto'], options)).toBe(1);
+      expect(await main(['switch', 'claude/main'], options)).toBe(1);
+      expect(stderr.match(/No accounts yet\. Add one with: aiu login/g)).toHaveLength(2);
+      expect(pick).not.toHaveBeenCalled();
+    });
+  });
+
   describe('live refresh', () => {
-    const LATER = new Date(NOW.getTime() + 60_000);
+    const LATER =new Date(NOW.getTime() + 60_000);
     let clock: Date;
     const percents = (rows: AccountUsage[]) => rows.map((row) => (row.status === 'ok' ? row.limits[0]!.percent : row.message));
     const reports = (percent: number) => {

@@ -77,7 +77,7 @@ const SEVERITY_COLOR: Record<Severity, Style> = {
   critical: 'red',
 };
 
-const PROVIDER_NAMES: Record<ProviderId, string> = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok' };
+export const PROVIDER_NAMES: Record<ProviderId, string> = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok' };
 
 /** Time left until the reset, e.g. "2d 3h", "3h 9m", "19m". */
 export function formatCountdown(resetsAt: Date | null, now: Date): string {
@@ -705,7 +705,7 @@ export function layoutOverview(usages: AccountUsage[], now: Date, options: Overv
   const width = options.width ?? Infinity;
   const sections = providers.map((provider) => providerSection(provider, byProvider(provider), adviceFor(provider), now, options.activeIds));
   const nameWidth = Math.max(...sections.map((section) => section.name.length));
-  const panels: Panel[] = [
+  const panels: Panel[] = !usages.length ? [] : [
     {
       title: 'Use now',
       hint: [],

@@ -134,7 +134,8 @@ remove the old entry (`aiu remove claude/me@example.com`). The grok.com cookie l
 the e-mail, so `aiu login grok` always needs `--name`.
 
 Without `--name`, `aiu login` stops and keeps the stored login when it belongs to another e-mail or, for
-ChatGPT, to a different subscription with the same e-mail. Claude logins are compared by e-mail only,
+ChatGPT, to a different subscription with the same e-mail. It also stops when several stored accounts of
+that service use the e-mail. Claude logins are compared by e-mail only,
 so a second Claude subscription with the same e-mail replaces the stored login unless you pass `--name`.
 With `--name`, the new login replaces whatever is stored under that label.
 

@@ -19,6 +19,8 @@ export interface ClaudeCredentials {
   refreshToken: string;
   /** Milliseconds since epoch. */
   expiresAt: number;
+  /** When the refresh token ends, in milliseconds since epoch. Missing when the server has not said so. */
+  loginEndsAt?: number;
 }
 
 const SEVERITIES: readonly Severity[] = ['normal', 'warning', 'critical'];
@@ -111,13 +113,16 @@ async function requestTokens(body: Record<string, string>, signal?: AbortSignal)
   return asRecord(await readJson(response, 'Claude token')) ?? {};
 }
 
-function credentialsFrom(tokens: Record<string, unknown>, previousRefreshToken?: string): ClaudeCredentials {
+function credentialsFrom(tokens: Record<string, unknown>, previous?: ClaudeCredentials): ClaudeCredentials {
   const accessToken = asString(tokens.access_token);
-  const refreshToken = asString(tokens.refresh_token) ?? previousRefreshToken;
+  const refreshToken = asString(tokens.refresh_token) ?? previous?.refreshToken;
   const expiresIn = asNumber(tokens.expires_in);
   if (!accessToken || !refreshToken) throw new Error('Unexpected Claude token response');
   // An unknown expiry counts as expired: the next run refreshes the token instead of losing it now.
-  return { accessToken, refreshToken, expiresAt: expiresIn === null ? 0 : Date.now() + expiresIn * 1000 };
+  const expiresAt = expiresIn === null ? 0 : Date.now() + expiresIn * 1000;
+  const loginEndsIn = asNumber(tokens.refresh_token_expires_in);
+  const loginEndsAt = loginEndsIn === null ? previous?.loginEndsAt : Date.now() + loginEndsIn * 1000;
+  return { accessToken, refreshToken, expiresAt, ...(loginEndsAt === undefined ? {} : { loginEndsAt }) };
 }
 
 export const claudeProvider: Provider<ClaudeCredentials> = {
@@ -167,8 +172,10 @@ export const claudeProvider: Provider<ClaudeCredentials> = {
       { grant_type: 'refresh_token', refresh_token: credentials.refreshToken, client_id: CLIENT_ID },
       signal,
     );
-    return credentialsFrom(tokens, credentials.refreshToken);
+    return credentialsFrom(tokens, credentials);
   },
+
+  loginEndsAt: ({ loginEndsAt }) => (loginEndsAt === undefined ? undefined : new Date(loginEndsAt)),
 
   async fetchUsage(credentials, signal) {
     const response = await fetch(USAGE_URL, {

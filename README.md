@@ -242,6 +242,10 @@ login commands too long for the frame appear below it so you can copy the entire
   that pace from 1.5 %/h. If the 5h window reopens at or after the reset, `will lapse unused`
   appears beside the remaining percentage. If only seconds remain, the note reads
   `<1m to use it`. Grok can also show the breakdown by product.
+- **The end of a login** appears in its last week, for example `usage login ends in 3d 2h`. A Claude login
+  ends on a fixed date, however often you use it. The usage login is the one `aiu` reads the limits with;
+  renew it with **R**. The CLI login belongs to Claude Code and is shown for the active account only;
+  renew it with `claude auth login`. The note is missing when the date is not known.
 
 Terminals that report `COLORTERM=truecolor` or `24bit` use the colours shown here.
 For a light background, try `COLORTERM= aiu` to use your terminal's palette.
@@ -279,7 +283,8 @@ reset sorts after known dates. If every account for a service fails, `Use now` r
 ### JSON output
 
 `aiu --json` includes `active` on each account. It is true when the current CLI login
-matches that account. Each limit carries a `kind` (`session`, `weekly` or
+matches that account. `loginEndsAt` and `cliLoginEndsAt` say when its usage login and the active CLI login
+end, when known. Each limit carries a `kind` (`session`, `weekly` or
 `model`) when known, and a top-level `recommendation` object holds the advice (`providers`, `models` and
 `plan`).
 

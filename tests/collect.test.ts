@@ -109,6 +109,19 @@ describe('collectUsage', () => {
     expect(usage).toMatchObject({ status: 'ok', plan: 'max' });
   });
 
+  it('says when the login ends, by the credentials it has just refreshed', async () => {
+    const endsAt = new Date(NOW.getTime() + 86_400_000);
+    const provider = fakeProvider();
+    provider.loginEndsAt = ({ token }) => (token === 'refreshed-1' ? endsAt : undefined);
+    store.set('claude/personal', { token: 'old', expiresAt: EXPIRED });
+    store.set('chatgpt/pro', { token: 'other', expiresAt: FRESH });
+
+    const [renewed, other] = await collectUsage([claudePersonal, chatgptPro], deps({ claude: provider, chatgpt: provider }));
+
+    expect(renewed).toMatchObject({ status: 'ok', loginEndsAt: endsAt });
+    expect(other).not.toHaveProperty('loginEndsAt');
+  });
+
   it('aborts a usage request when the caller gives up', async () => {
     const provider = fakeProvider();
     provider.fetchUsage = (_credentials, signal) =>

@@ -13,6 +13,7 @@ function state(usages: AccountUsage[], at: Date, overrides: Partial<UsageState> 
   return {
     usages,
     activeIds: new Set(),
+    cliLoginEnds: new Map(),
     tools: [],
     manualLogins: new Map(),
     fetchedAt: new Map(usages.map((usage) => [accountId(usage.account), at])),

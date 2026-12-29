@@ -23,6 +23,7 @@ const MIN_RELOAD_GAP_MS = 2_000;
 export interface PickerData {
   usages: AccountUsage[];
   activeIds: ReadonlySet<string>;
+  cliLoginEnds?: ReadonlyMap<string, Date>;
   manualLogins?: ReadonlyMap<string, string>;
   /** When the oldest row was fetched. */
   updatedAt: Date;
@@ -122,7 +123,7 @@ export async function pickAccount(
         ? { ...row, hint: undefined }
         : row,
     );
-    const { panels, choices, recommended } = layoutOverview(rows, live?.now() ?? now, { activeIds: data.activeIds, tools, width });
+    const { panels, choices, recommended } = layoutOverview(rows, live?.now() ?? now, { activeIds: data.activeIds, cliLoginEnds: data.cliLoginEnds, tools, width });
     const next = choices.findIndex((id) => recommended.has(id) && !data.activeIds.has(id));
     const initial = next >= 0 ? next : choices.findIndex((id) => recommended.has(id));
     const status = !choices.length ? `No accounts yet.${addable.length ? ' Press A to add one.' : ''}`

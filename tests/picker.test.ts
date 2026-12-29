@@ -21,12 +21,24 @@ type Opening = Partial<Omit<PickerData, 'usages'>> & PickOptions & { now?: Date;
 
 /** Opens the picker on a fake terminal. By default nothing is active and the rows were loaded just now. */
 const open = (tty: ReturnType<typeof terminal>, usages: AccountUsage[], opening: Opening = {}) => {
-  const { activeIds = new Set(), manualLogins, now: at = now, updatedAt = at, checkedAt = at, failed: stale, failure, color = 'none', ...options } = opening;
-  const data = { usages, activeIds, manualLogins, updatedAt, checkedAt, failed: stale, failure };
+  const { activeIds = new Set(), cliLoginEnds, manualLogins, now: at = now, updatedAt = at, checkedAt = at, failed: stale, failure, color = 'none', ...options } = opening;
+  const data = { usages, activeIds, cliLoginEnds, manualLogins, updatedAt, checkedAt, failed: stale, failure };
   return pickAccount(data, at, color, { ...tty.streams, ...options });
 };
 
 describe('interactive account picker', () => {
+  it('notes when the logins of an account are about to end', async () => {
+    const tty = terminal();
+    const endsAt = new Date(now.getTime() + 90 * 60_000);
+    const rows = [{ ...ok('claude', 'work', [week(30, 48)]), loginEndsAt: endsAt }];
+    const picking = open(tty, rows, { cliLoginEnds: new Map([['claude/work', endsAt]]) });
+    const frame = tty.screen();
+    tty.input.write('q');
+    await picking;
+    expect(frame).toContain('usage login ends in 1h 30m');
+    expect(frame).toContain('CLI login ends in 1h 30m');
+  });
+
   it('keeps recommendations, all three tools and controls in a resized 80×24 picker', async () => {
     const example = EXAMPLES.find(({ interactive }) => interactive)!;
     const tty = terminal();

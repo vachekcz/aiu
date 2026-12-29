@@ -517,6 +517,42 @@ describe('renderJson with shared limits', () => {
   });
 });
 
+describe('the end of a login', () => {
+  const { at, ok, week } = usageBuilders(now);
+  const DAY = 24;
+  const row = (hours: number, percent = 30) => ({ ...ok('claude', 'work', [week(percent, 48)]), loginEndsAt: at(hours) });
+  const print = (usage: AccountUsage, cliLoginEnds?: ReadonlyMap<string, Date>) =>
+    renderOverview([usage], now, { color: 'none', cliLoginEnds });
+
+  it.each([
+    [7 * DAY, 'usage login ends in 7d 0h'],
+    [5, 'usage login ends in 5h 0m'],
+    [-1, 'usage login ends now'],
+  ])('is noted in its last week (%i hours before)', (hours, note) => {
+    expect(print(row(hours))).toContain(note);
+  });
+
+  it('is left out while it is more than a week away', () => {
+    expect(print(row(7 * DAY + 1))).not.toContain('login ends');
+  });
+
+  it('is noted beside a used-up week and separately for the CLI', () => {
+    const output = print(row(30, 100), new Map([['claude/work', at(50)]]));
+    expect(output).toMatch(/back in 2d 0h · usage login ends in 1d 6h · CLI login ends in 2d 2h/);
+  });
+
+  it('is always in the JSON output', () => {
+    const [account] = JSON.parse(renderJson([row(30 * DAY)], now, [], undefined, new Map([['claude/work', at(1)]]))).accounts;
+    expect(account).toMatchObject({ loginEndsAt: at(30 * DAY).toISOString(), cliLoginEndsAt: at(1).toISOString() });
+  });
+
+  it('is reported for the CLI even when the usage login has expired', () => {
+    const expired = usageBuilders(now).failed('claude', 'work', 'Login expired');
+    const [account] = JSON.parse(renderJson([expired], now, [], undefined, new Map([['claude/work', at(1)]]))).accounts;
+    expect(account.cliLoginEndsAt).toBe(at(1).toISOString());
+  });
+});
+
 describe('picker refresh status', () => {
   const { ok, session, week } = usageBuilders(now);
   const rows = [ok('claude', 'work', [session(12, 3), week(30, 48)]), ok('chatgpt', 'pro', [week(23, 12)])];

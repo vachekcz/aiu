@@ -59,6 +59,7 @@ interface Loaded {
   snapshot: UsageSnapshot;
   fetchedAt?: Date;
   stale?: string;
+  loginEndsAt?: Date;
 }
 
 /** The answer while the provider is not to be asked: the last limits, or the reason there are none. */
@@ -103,8 +104,7 @@ async function fetchAccount(account: Account, provider: Provider<unknown>, deps:
       let credentials = await deps.loadCredentials(id);
       if (credentials === null) throw new MissingCredentialsError();
 
-      return throughCache(id, deps, async () => {
-
+      const loaded = await throughCache(id, deps, async () => {
         const refresh = async () => {
           deps.signal?.throwIfAborted();
           credentials = await provider.refresh(credentials, AbortSignal.timeout(deps.refreshTimeoutMs));
@@ -129,6 +129,7 @@ async function fetchAccount(account: Account, provider: Provider<unknown>, deps:
           return fetchOnce();
         }
       });
+      return { ...loaded, loginEndsAt: provider.loginEndsAt?.(credentials) };
     },
     { timeoutMs: deps.timeoutMs },
   );
@@ -156,7 +157,7 @@ export async function collectUsage(accounts: Account[], deps: CollectDeps): Prom
       const provider = deps.providers[account.provider];
       if (!provider) return { account, status: 'error', message: 'Unknown provider' };
       try {
-        const { snapshot, fetchedAt, stale } = await withTimeout(fetchAccount(account, provider, deps), deps.timeoutMs);
+        const { snapshot, fetchedAt, stale, loginEndsAt } = await withTimeout(fetchAccount(account, provider, deps), deps.timeoutMs);
         return {
           account,
           status: 'ok',
@@ -164,6 +165,7 @@ export async function collectUsage(accounts: Account[], deps: CollectDeps): Prom
           limits: snapshot.limits,
           ...(fetchedAt ? { fetchedAt } : {}),
           ...(stale ? { stale } : {}),
+          ...(loginEndsAt ? { loginEndsAt } : {}),
         };
       } catch (error) {
         return errorUsage(account, error);

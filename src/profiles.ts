@@ -19,7 +19,9 @@ const originalHome = (provider: ProviderId) => process.env[`AIU_BASE_${HOME_VARI
 
 export interface ProfileStatus {
   email: string;
-  /** The CLI still names the account, but its login has ended. Only Claude Code tells the two apart. */
+  /** When the CLI's own login ends. Only Claude Code says so. */
+  endsAt?: Date;
+  /** The CLI still names the account, but its login has already ended. */
   ended?: true;
 }
 
@@ -47,7 +49,8 @@ export function claudeStatus(stdout: string, now: Date): ProfileStatus | null {
   const email = asString(status.email);
   if (!email) return null;
   const endsAt = asDate(status.loginExpiresAt);
-  return { email, ...(endsAt && endsAt <= now ? { ended: true } : {}) };
+  if (!endsAt) return { email };
+  return endsAt <= now ? { email, ended: true } : { email, endsAt };
 }
 
 /** Only the tool itself handles its credentials. A failed status check leaves the active marker blank. */
@@ -98,14 +101,15 @@ export function matchingAccounts(accounts: Account[], provider: ProviderId, emai
   return accounts.filter((account) => account.provider === provider && accountEmail(account) === email.toLowerCase());
 }
 
-export async function activeAccounts(accounts: Account[], profiles: ProfileDeps): Promise<Set<string>> {
-  const active = new Set<string>();
+/** The accounts the CLIs are signed in to in this terminal, by id. */
+export async function activeAccounts(accounts: Account[], profiles: ProfileDeps): Promise<Map<string, ProfileStatus>> {
+  const active = new Map<string, ProfileStatus>();
   const providers = new Set(accounts.map((account) => account.provider));
   await Promise.all([...providers].map(async (provider) => {
     const status = await profiles.status(provider, currentHome(provider)).catch(() => null);
     if (!status || status.ended) return;
     const matches = matchingAccounts(accounts, provider, status.email);
-    if (matches.length === 1) active.add(accountId(matches[0]!));
+    if (matches.length === 1) active.set(accountId(matches[0]!), status);
   }));
   return active;
 }

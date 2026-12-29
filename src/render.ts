@@ -303,6 +303,14 @@ function notesFor(state: AccountState, premium: string[], now: Date): Cell[] {
   return notes;
 }
 
+/** Signing in again takes a browser, so say it a week ahead. Any earlier it would only take up room. */
+const LOGIN_NOTICE_MS = 7 * DAY_MS;
+
+function loginNotes({ loginEndsAt }: OkUsage, cliLoginEndsAt: Date | undefined, now: Date): Cell[] {
+  return ([['usage login', loginEndsAt], ['CLI login', cliLoginEndsAt]] as const).flatMap(([name, endsAt]) =>
+    endsAt && endsAt.getTime() - now.getTime() <= LOGIN_NOTICE_MS ? [[segment(`${name} ends ${inTime(endsAt, now)}`, 'yellow')]] : []);
+}
+
 function stateMarker(state: AccountState, recommended: boolean): Segment {
   if (recommended) return recommendedMark;
   if (state.weeklyUsedUp) return segment('✗', 'red');
@@ -310,7 +318,7 @@ function stateMarker(state: AccountState, recommended: boolean): Segment {
   return segment(' ');
 }
 
-function dataRow(state: AccountState, extras: string[], active: Cell, recommended: boolean, premium: string[], now: Date, mixedPeriods: boolean): DataRow {
+function dataRow(state: AccountState, extras: string[], active: Cell, recommended: boolean, premium: string[], now: Date, mixedPeriods: boolean, cliLoginEndsAt?: Date): DataRow {
   const { usage, session, weekly, weeklyUsedUp, pace } = state;
   const burn = (): Cell => {
     const left = percentLeft(weekly);
@@ -331,7 +339,7 @@ function dataRow(state: AccountState, extras: string[], active: Cell, recommende
     extras: extras.map((key) => extraCell(usage.limits.filter((limit) => extraKey(limit) === key), weeklyUsedUp, weekly?.resetsAt ?? null, now)),
     resetsIn: [segment(resetsIn, weeklyUsedUp || !weekly ? 'dim' : undefined)],
     burn: burn(),
-    notes: notesFor(state, premium, now),
+    notes: [...notesFor(state, premium, now), ...loginNotes(usage, cliLoginEndsAt, now)],
   };
 }
 
@@ -340,7 +348,7 @@ function dataRow(state: AccountState, extras: string[], active: Cell, recommende
  * (accounts waiting for their 5h window keep their place), then accounts whose weekly limit is used up,
  * by when they free up, then accounts without limits and accounts that failed.
  */
-function providerSection(provider: ProviderId, usages: AccountUsage[], advice: ProviderAdvice | undefined, now: Date, activeIds?: ReadonlySet<string>): Section {
+function providerSection(provider: ProviderId, usages: AccountUsage[], advice: ProviderAdvice | undefined, now: Date, { activeIds, cliLoginEnds }: OverviewOptions): Section {
   const name = PROVIDER_NAMES[provider];
   const activeColumn = (usage: AccountUsage): Cell =>
     activeIds?.size ? [activeIds.has(accountId(usage.account)) ? activeMark : segment(' '), segment(' ')] : [];
@@ -374,8 +382,9 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
   const recommendedId = advice?.accountId ?? null;
   const periods = [...new Set(ok.flatMap(({ weekly }) => weekly ? [periodLabel(weekly)] : []))];
   const rows: Row[] = [...burnable, ...usedUp].map((state) => {
-    const recommended = accountId(state.usage.account) === recommendedId;
-    return dataRow(state, extras, activeColumn(state.usage), recommended, premiumFor.get(state) ?? [], now, periods.length > 1);
+    const id = accountId(state.usage.account);
+    const premium = premiumFor.get(state) ?? [];
+    return dataRow(state, extras, activeColumn(state.usage), id === recommendedId, premium, now, periods.length > 1, cliLoginEnds?.get(id));
   });
   const sessionLabel = ok.find((state) => state.session)?.session?.label ?? '5h';
   const bold = (text: string) => [segment(text, 'bold')];
@@ -534,6 +543,7 @@ interface PrintOptions {
 interface OverviewOptions {
   tools?: ToolStatus[];
   activeIds?: ReadonlySet<string>;
+  cliLoginEnds?: ReadonlyMap<string, Date>;
   width?: number;
 }
 
@@ -703,7 +713,7 @@ export function layoutOverview(usages: AccountUsage[], now: Date, options: Overv
   const byProvider = (provider: ProviderId) => usages.filter((usage) => usage.account.provider === provider);
   const adviceFor = (provider: ProviderId) => advice.providers.find((entry) => entry.provider === provider);
   const width = options.width ?? Infinity;
-  const sections = providers.map((provider) => providerSection(provider, byProvider(provider), adviceFor(provider), now, options.activeIds));
+  const sections = providers.map((provider) => providerSection(provider, byProvider(provider), adviceFor(provider), now, options));
   const nameWidth = Math.max(...sections.map((section) => section.name.length));
   const panels: Panel[] = !usages.length ? [] : [
     {
@@ -735,15 +745,19 @@ export function renderPicker(
   return renderPanels(panels, { color, width, height, selectedId, status });
 }
 
-export function renderJson(usages: AccountUsage[], now: Date, tools: ToolStatus[] = [], activeIds?: ReadonlySet<string>): string {
+export function renderJson(
+  usages: AccountUsage[], now: Date, tools: ToolStatus[] = [], activeIds?: ReadonlySet<string>, cliLoginEnds?: ReadonlyMap<string, Date>,
+): string {
   const accounts = usages.map((usage) => {
     const id = accountId(usage.account);
+    const cliLoginEndsAt = cliLoginEnds?.get(id)?.toISOString();
     const base = {
       id,
       provider: usage.account.provider,
       label: usage.account.label,
       status: usage.status,
       ...(activeIds ? { active: activeIds.has(id) } : {}),
+      ...(cliLoginEndsAt ? { cliLoginEndsAt } : {}),
     };
     if (usage.status === 'error') {
       return { ...base, message: usage.message, ...(usage.hint ? { hint: usage.hint } : {}) };
@@ -751,6 +765,7 @@ export function renderJson(usages: AccountUsage[], now: Date, tools: ToolStatus[
     return {
       ...base,
       ...(usage.plan ? { plan: usage.plan } : {}),
+      ...(usage.loginEndsAt ? { loginEndsAt: usage.loginEndsAt.toISOString() } : {}),
       ...(usage.stale ? { stale: usage.stale, fetchedAt: usage.fetchedAt?.toISOString() } : {}),
       limits: usage.limits.map((limit) => ({
         label: limit.label,

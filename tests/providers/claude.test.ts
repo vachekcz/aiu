@@ -144,6 +144,13 @@ describe('claudeProvider.login', () => {
     });
   });
 
+  it('accepts a login whose expiry is unknown and refreshes it at the next use', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ access_token: 'at', refresh_token: 'rt' }));
+    const { credentials } = await claudeProvider.login(pastes((state) => `thecode#${state}`));
+    expect(credentials).toMatchObject({ accessToken: 'at', refreshToken: 'rt' });
+    expect(claudeProvider.needsRefresh(credentials, NOW)).toBe(true);
+  });
+
   it('rejects a pasted code with a different state', async () => {
     await expect(claudeProvider.login(pastes(() => 'thecode#other'))).rejects.toThrow('OAuth state mismatch');
   });
@@ -177,6 +184,18 @@ describe('claudeProvider.refresh', () => {
   it.each([400, 401])('throws AuthExpiredError on HTTP %i', async (status) => {
     fetchMock.mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, status));
     await expect(claudeProvider.refresh(credentials, new AbortController().signal)).rejects.toBeInstanceOf(AuthExpiredError);
+  });
+
+  it('keeps the rotated token when its expiry is unknown and refreshes it next time', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ access_token: 'new', refresh_token: 'new-rt' }));
+    const refreshed = await claudeProvider.refresh(credentials, new AbortController().signal);
+    expect(refreshed).toMatchObject({ accessToken: 'new', refreshToken: 'new-rt' });
+    expect(claudeProvider.needsRefresh(refreshed, NOW)).toBe(true);
+  });
+
+  it('rejects a response without an access token', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ refresh_token: 'new-rt', expires_in: 3600 }));
+    await expect(claudeProvider.refresh(credentials, new AbortController().signal)).rejects.toThrow('Unexpected Claude token response');
   });
 });
 

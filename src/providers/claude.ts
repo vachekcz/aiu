@@ -99,14 +99,15 @@ export function buildClaudeAuthorizeUrl(challenge: string, state: string, loginH
 
 /**
  * A signed-in browser offers only its own account and ignores the hint, and no URL parameter makes it ask.
- * A private window is signed out, but not every browser can open one from the command line.
+ * A private window starts signed out unless another one is open: browsers such as Chrome share the session
+ * between them. Not every browser can open one from the command line, so the user does it.
  */
 async function offerPrivateLogin(io: LoginIO, url: string, email: string): Promise<void> {
   const copied = await io.copy(url);
-  io.print(copied
-    ? `The sign-in link is copied. Paste it into a private window of your browser and sign in as ${email}.`
-    : `Copy this link into a private window of your browser and sign in as ${email}.`);
-  io.print(`A browser already signed in to that account can open it directly:\n${url}`);
+  io.print(`${copied ? 'The sign-in link is copied.' : 'Copy the link below.'} `
+    + `Close any private browser windows, paste it into a new one and sign in as ${email}.`);
+  io.print('If claude.ai e-mails you a link, open it in that window too.');
+  io.print(`If your browser already uses that account, you can open the link there directly:\n${url}`);
 }
 
 async function openLogin(io: LoginIO, url: string): Promise<void> {

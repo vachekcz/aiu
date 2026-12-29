@@ -125,7 +125,9 @@ describe('claudeProvider.login', () => {
       const printed = await signIn(io);
       expect(io.opened).toEqual([]);
       expect(io.copied).toEqual([expect.stringContaining('login_hint=me%40example.com')]);
-      expect(printed).toMatch(/copied.*private window.*me@example\.com/s);
+      // Private windows share one session, so an open one may still be signed in to the previous account.
+      expect(printed).toMatch(/link is copied\. Close any private browser windows, paste it into a new one and sign in as me@example\.com\./);
+      expect(printed).toMatch(/e-mails you a link, open it in that window too/);
       expect(printed).toContain(io.copied[0]);
     });
 
@@ -135,7 +137,7 @@ describe('claudeProvider.login', () => {
       io.copy = async (text) => (await copy(text), false);
       const printed = await signIn(io);
       expect(io.opened).toEqual([]);
-      expect(printed).toMatch(/Copy this link.*private window/s);
+      expect(printed).toMatch(/^Copy the link below\. Close any private browser windows, paste it into a new one/);
       expect(printed).not.toContain('copied');
       expect(printed).toContain(io.copied[0]);
     });

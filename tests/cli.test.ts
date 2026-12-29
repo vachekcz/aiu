@@ -1103,7 +1103,7 @@ describe('aiu switch', () => {
       const { context } = await add('chatgpt');
       expect(printed.join('\n').match(/chatgpt\/pro is a different subscription/g)).toHaveLength(2);
       expect(printed.join('\n')).not.toContain('switch accounts in the browser');
-      expect(questions.join('\n')).not.toContain('Press Enter');
+      expect(questions).toEqual(Array(2).fill('New label for this account, e.g. team: '));
       expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });
       expect(context.selectedId).toBe('chatgpt/team');
     });
@@ -1170,6 +1170,7 @@ describe('aiu switch', () => {
       signInAs('new@example.com');
       answers = ['new'];
       expect((await add('claude')).context.selectedId).toBe('claude/new');
+      expect(questions).toEqual(['New label for this account, e.g. team: ']);
       expect(accounts.map(accountId)).toContain('claude/new@example.com');
     });
 

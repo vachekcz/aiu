@@ -320,6 +320,8 @@ async function login(deps: CliDeps, providerName: string | undefined, name: stri
 }
 
 const LABEL_QUESTION = 'Label for this account, e.g. its e-mail: ';
+/** For a login whose e-mail is taken or cannot be a label. */
+const OTHER_LABEL_QUESTION = 'New label for this account, e.g. team: ';
 const SHARED_EMAIL = 'aiu shows the limits of accounts that share an e-mail, but cannot switch to them.';
 
 /** Asks until the label is valid and free to use. An empty answer takes the fallback. */
@@ -364,7 +366,7 @@ async function labelForLogin(
     if (problem) {
       io.print(`You signed in as ${email}. ${problem}`);
       io.print(SHARED_EMAIL);
-      return askLabel(io, LABEL_QUESTION, conflict);
+      return askLabel(io, OTHER_LABEL_QUESTION, conflict);
     }
     io.print(`You signed in as ${email}, which is already added as ${id}.`);
     io.print('To add a different account, press Ctrl+C and switch accounts in the browser first.');
@@ -376,7 +378,7 @@ async function labelForLogin(
     return askLabel(io, 'Type one of these labels to renew it, or a new label to add another account: ', conflict);
   }
   if (email && LABEL_PATTERN.test(email) && !(await conflict(email))) return email;
-  return askLabel(io, LABEL_QUESTION, conflict);
+  return askLabel(io, email ? OTHER_LABEL_QUESTION : LABEL_QUESTION, conflict);
 }
 
 /** Adds an account from the picker: like `aiu login`, but it asks where that command needs --name. */

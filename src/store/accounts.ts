@@ -1,11 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { accountId, type Account } from '../types.ts';
+import { configDir } from './configDir.ts';
 import { writeJsonFile } from './jsonFile.ts';
-
-export const configDir = (): string =>
-  process.env.AI_USAGE_CONFIG_DIR || join(homedir(), '.config', 'ai-usage');
 
 const accountsFile = (): string => join(configDir(), 'accounts.json');
 

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { configDir } from './store/accounts.ts';
+import { configDir } from './store/configDir.ts';
 
 const RETRY_INTERVAL_MS = 50;
 

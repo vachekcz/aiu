@@ -1,7 +1,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { configDir, listAccounts, removeAccount, upsertAccount } from '../../src/store/accounts.ts';
+import { listAccounts, removeAccount, upsertAccount } from '../../src/store/accounts.ts';
+import { configDir } from '../../src/store/configDir.ts';
 import { tempDir } from '../helpers/tempDir.ts';
 
 beforeEach(async () => {

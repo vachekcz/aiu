@@ -1,7 +1,7 @@
 import { waitForOAuthCallback } from '../oauth/callbackServer.ts';
 import { createPkce, createState, decodeJwtPayload } from '../oauth/pkce.ts';
-import { AuthExpiredError, severityForPercent, type Limit, type LimitKind, type Provider, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, httpError } from './parsing.ts';
+import { severityForPercent, type Limit, type LimitKind, type Provider, type UsageSnapshot } from '../types.ts';
+import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, checkResponse, readJson } from './parsing.ts';
 
 // OAuth parameters of the Codex CLI (verified against its binary).
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
@@ -93,11 +93,12 @@ async function requestTokens(init: {
     headers: { 'Content-Type': init.contentType },
     body: init.body,
   });
-  if (response.status === 400 || response.status === 401) {
-    throw new AuthExpiredError(`ChatGPT token request rejected (HTTP ${response.status})`);
-  }
-  if (!response.ok) throw httpError(`ChatGPT token request HTTP ${response.status}`, response);
-  return (await response.json()) as Record<string, unknown>;
+  checkResponse(response, {
+    what: 'ChatGPT token request',
+    expiredOn: [400, 401],
+    expired: `ChatGPT token request rejected (HTTP ${response.status})`,
+  });
+  return asRecord(await readJson(response, 'ChatGPT token')) ?? {};
 }
 
 /** No claims for an unreadable token: it must not stop a rotated refresh token from being saved. */
@@ -211,8 +212,7 @@ export const chatgptProvider: Provider<ChatGptCredentials> = {
       },
       signal,
     });
-    if (response.status === 401) throw new AuthExpiredError('ChatGPT rejected the access token');
-    if (!response.ok) throw httpError(`ChatGPT usage HTTP ${response.status}`, response);
-    return parseChatGptUsage(await response.json());
+    checkResponse(response, { what: 'ChatGPT usage', expiredOn: [401], expired: 'ChatGPT rejected the access token' });
+    return parseChatGptUsage(await readJson(response, 'ChatGPT usage'));
   },
 };

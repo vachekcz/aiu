@@ -1,6 +1,6 @@
 import { createPkce, createState } from '../oauth/pkce.ts';
-import { AuthExpiredError, severityForPercent, type Limit, type LimitKind, type Provider, type Severity, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, httpError } from './parsing.ts';
+import { severityForPercent, type Limit, type LimitKind, type Provider, type Severity, type UsageSnapshot } from '../types.ts';
+import { asArray, asDate, asNumber, asRecord, asString, checkResponse, readJson } from './parsing.ts';
 
 // OAuth parameters of Claude Code (verified against Claude Code 2.1.327).
 const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
@@ -103,11 +103,12 @@ async function requestTokens(body: Record<string, string>, signal?: AbortSignal)
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (response.status === 400 || response.status === 401) {
-    throw new AuthExpiredError(`Claude token request rejected (HTTP ${response.status})`);
-  }
-  if (!response.ok) throw httpError(`Claude token request HTTP ${response.status}`, response);
-  return (await response.json()) as Record<string, unknown>;
+  checkResponse(response, {
+    what: 'Claude token request',
+    expiredOn: [400, 401],
+    expired: `Claude token request rejected (HTTP ${response.status})`,
+  });
+  return asRecord(await readJson(response, 'Claude token')) ?? {};
 }
 
 function credentialsFrom(tokens: Record<string, unknown>, previousRefreshToken?: string): ClaudeCredentials {
@@ -178,8 +179,7 @@ export const claudeProvider: Provider<ClaudeCredentials> = {
       },
       signal,
     });
-    if (response.status === 401) throw new AuthExpiredError('Claude rejected the access token');
-    if (!response.ok) throw httpError(`Claude usage HTTP ${response.status}`, response);
-    return parseClaudeUsage(await response.json());
+    checkResponse(response, { what: 'Claude usage', expiredOn: [401], expired: 'Claude rejected the access token' });
+    return parseClaudeUsage(await readJson(response, 'Claude usage'));
   },
 };

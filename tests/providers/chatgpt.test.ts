@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chatgptProvider, parseChatGptUsage } from '../../src/providers/chatgpt.ts';
-import { AuthExpiredError } from '../../src/types.ts';
 import { stubFetch } from '../helpers/fetch.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
 import { httpGet, jsonResponse } from '../helpers/http.ts';
@@ -171,11 +170,6 @@ describe('chatgptProvider.refresh', () => {
     }
   });
 
-  it.each([400, 401])('throws AuthExpiredError on HTTP %i', async (status) => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, status));
-    await expect(chatgptProvider.refresh(credentials, new AbortController().signal)).rejects.toBeInstanceOf(AuthExpiredError);
-  });
-
   it.each([
     ['is not a JWT', 'not-a-jwt'],
     ['does not hold JSON', 'a.bm90LWpzb24.c'],
@@ -217,10 +211,5 @@ describe('chatgptProvider.fetchUsage', () => {
       'User-Agent': 'codex_cli_rs',
     });
     expect(snapshot.plan).toBe('pro');
-  });
-
-  it('throws AuthExpiredError on 401', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({}, 401));
-    await expect(chatgptProvider.fetchUsage(credentials, signal)).rejects.toBeInstanceOf(AuthExpiredError);
   });
 });

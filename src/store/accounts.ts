@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { withFileLock } from '../lock.ts';
 import { accountId, type Account } from '../types.ts';
 import { configDir } from './configDir.ts';
 import { writeJsonFile } from './jsonFile.ts';
@@ -17,7 +18,13 @@ export async function listAccounts(): Promise<Account[]> {
 
 const saveAccounts = (accounts: Account[]): Promise<void> => writeJsonFile(accountsFile(), accounts);
 
-export async function upsertAccount(account: Account): Promise<void> {
+/**
+ * Reads and rewrites the list as one step, so two runs cannot overwrite each other's change. Safe
+ * under an account's lock: nothing that runs in here takes another one.
+ */
+const updating = <T>(update: () => Promise<T>): Promise<T> => withFileLock('accounts', update);
+
+export const upsertAccount = (account: Account): Promise<void> => updating(async () => {
   const accounts = await listAccounts();
   const id = accountId(account);
   const exists = accounts.some((existing) => accountId(existing) === id);
@@ -25,12 +32,12 @@ export async function upsertAccount(account: Account): Promise<void> {
     ? accounts.map((existing) => (accountId(existing) === id ? account : existing))
     : [...accounts, account];
   await saveAccounts(updated);
-}
+});
 
-export async function removeAccount(id: string): Promise<boolean> {
+export const removeAccount = (id: string): Promise<boolean> => updating(async () => {
   const accounts = await listAccounts();
   const remaining = accounts.filter((account) => accountId(account) !== id);
   if (remaining.length === accounts.length) return false;
   await saveAccounts(remaining);
   return true;
-}
+});

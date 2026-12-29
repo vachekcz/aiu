@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withFileLock } from '../../src/lock.ts';
 import { listAccounts, removeAccount, upsertAccount } from '../../src/store/accounts.ts';
 import { configDir } from '../../src/store/configDir.ts';
 import { tempDir } from '../helpers/tempDir.ts';
@@ -35,5 +36,22 @@ describe('accounts store', () => {
     expect(await removeAccount('grok/main')).toBe(true);
     expect(await removeAccount('grok/main')).toBe(false);
     expect(await listAccounts()).toEqual([]);
+  });
+
+  it('keeps every account when several are added at the same time', async () => {
+    const labels = ['a', 'b', 'c'];
+    await Promise.all(labels.map((label) => upsertAccount({ provider: 'claude', label })));
+    expect((await listAccounts()).map((account) => account.label).sort()).toEqual(labels);
+  });
+
+  it('neither loses an added account nor brings back a removed one when both happen at the same time', async () => {
+    await upsertAccount({ provider: 'claude', label: 'old' });
+    await Promise.all([removeAccount('claude/old'), upsertAccount({ provider: 'claude', label: 'new' })]);
+    expect(await listAccounts()).toEqual([{ provider: 'claude', label: 'new' }]);
+  });
+
+  it('can change the list while the lock of an account is held', async () => {
+    await withFileLock('claude__work', () => upsertAccount({ provider: 'claude', label: 'work' }), { timeoutMs: 200 });
+    expect(await listAccounts()).toEqual([{ provider: 'claude', label: 'work' }]);
   });
 });

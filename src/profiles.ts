@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { codexEmail } from './codexStatus.ts';
 import { grokEmail } from './providers/grokCli.ts';
 import { asDate, asRecord, asString } from './providers/parsing.ts';
-import { HOME_VARIABLE, quoteProfilePath } from './shell.ts';
+import { HOME_VARIABLE, quoteProfilePath, quoteShell } from './shell.ts';
 import { configDir } from './store/configDir.ts';
 import { TOOL_OF } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type ProviderId } from './types.ts';
@@ -201,10 +201,10 @@ async function ensureCodexKeyring(home: string): Promise<void> {
 export class ProfileLoginEndedError extends Error {
   readonly command: string;
 
-  constructor(home: string | undefined) {
+  constructor(home: string | undefined, email: string) {
     const variable = HOME_VARIABLE.claude;
     const prefix = home === currentHome('claude') ? '' : home ? `${variable}=${quoteProfilePath(home)} ` : `env -u ${variable} `;
-    const command = `${prefix}claude auth login`;
+    const command = `${prefix}claude auth login --email ${quoteShell(email)}`;
     super(`The CLI login has ended. Sign in again with: ${command}`);
     this.command = command;
   }
@@ -251,10 +251,10 @@ async function searchProfiles(account: Account, accounts: Account[], profiles: P
     else if (path === home && status) conflict = true;
   }
   if (conflict) throw new Error('This CLI profile belongs to a different account. Add the account under another label.');
-  if (provider === 'claude' && !ended.includes(home)) {
+  if (provider === 'claude') {
     const status = await profiles.status(provider, current);
-    if (status?.ended && status.email.toLowerCase() === email) ended.unshift(current);
-    if (ended.length) throw new ProfileLoginEndedError(ended[0]);
+    if (status?.ended && status.email.toLowerCase() === email) throw new ProfileLoginEndedError(current, email);
+    if (ended.length && !ended.includes(home)) throw new ProfileLoginEndedError(ended[0], email);
   }
   return { email, home, signedIn: null };
 }

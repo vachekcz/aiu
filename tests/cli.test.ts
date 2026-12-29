@@ -808,9 +808,9 @@ describe('aiu switch', () => {
     pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/main' });
     expect(await main([], options)).toBe(0);
     expect(pick).toHaveBeenCalledOnce();
-    expect(stdout).toContain('The CLI login of claude/main has ended. Run this command to sign in again:\n  claude auth login\n');
+    expect(stdout).toContain('The CLI login of claude/main has ended. Run this command to sign in again:\n  claude auth login --email \'me@example.com\'\n');
     expect(await main(['switch', 'claude/main'], options)).toBe(1);
-    expect(stderr).toContain('claude/main: The CLI login has ended. Sign in again with: claude auth login');
+    expect(stderr).toContain('claude/main: The CLI login has ended. Sign in again with: claude auth login --email \'me@example.com\'');
     expect(login).not.toHaveBeenCalled();
     expect(options.profiles!.login).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();

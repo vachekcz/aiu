@@ -111,19 +111,32 @@ describe('profile selection', () => {
     });
 
     it.each([
-      ['the current default profile', undefined, undefined, 'claude auth login'],
-      ['the current custom profile', '/my profile', '/my profile', 'claude auth login'],
-      ['the default profile while another is current', '/other', undefined, 'env -u CLAUDE_CONFIG_DIR claude auth login'],
-      ['the profile the shell started with', '/other', '/my profile', "CLAUDE_CONFIG_DIR='/my profile' claude auth login"],
-    ])('leaves %s to the user instead of creating an empty one', async (_name, current, ended, command) => {
+      ['the current default profile', undefined, undefined, ''],
+      ['the current custom profile', '/my profile', '/my profile', ''],
+      ['the default profile while another is current', '/other', undefined, 'env -u CLAUDE_CONFIG_DIR '],
+      ['the profile the shell started with', '/other', '/my profile', "CLAUDE_CONFIG_DIR='/my profile' "],
+    ])('leaves %s to the user instead of creating an empty one', async (_name, current, ended, prefix) => {
       vi.stubEnv('CLAUDE_CONFIG_DIR', current);
       if (current === '/other' && ended) vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', ended);
       statuses([[ended, endedLogin('Work@example.com')]]);
       const error = await findProfile(work, [work], profiles, true, vi.fn()).catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(ProfileLoginEndedError);
-      expect((error as ProfileLoginEndedError).command).toBe(command);
+      expect((error as ProfileLoginEndedError).command).toBe(`${prefix}claude auth login --email 'work@example.com'`);
       expect(profiles.login).not.toHaveBeenCalled();
       await expect(readFile(managed())).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it.each([
+      ['its own profile', managed],
+      ['the profile the shell started with', () => '/base'],
+    ])('points to the profile in use first when the login in %s has ended too', async (_name, other) => {
+      await mkdir(managed(), { recursive: true });
+      vi.stubEnv('CLAUDE_CONFIG_DIR', '/current');
+      vi.stubEnv('AIU_BASE_CLAUDE_CONFIG_DIR', '/base');
+      statuses([['/current', endedLogin('work@example.com')], [other(), endedLogin('work@example.com')]]);
+      await expect(findProfile(work, [work], profiles, true, vi.fn()))
+        .rejects.toMatchObject({ command: "claude auth login --email 'work@example.com'" });
+      expect(profiles.login).not.toHaveBeenCalled();
     });
 
     it('signs in again in its own profile', async () => {

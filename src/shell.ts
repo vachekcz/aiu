@@ -38,9 +38,11 @@ function validateProfilePath(home: string): void {
   if (/[\p{C}\p{Zl}\p{Zp}]/u.test(home)) throw new Error('Invalid CLI profile path');
 }
 
+export const quoteShell = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
 export function quoteProfilePath(home: string): string {
   validateProfilePath(home);
-  return `'${home.replaceAll("'", "'\\''")}'`;
+  return quoteShell(home);
 }
 
 export function applyHome(provider: ProviderId, home: string | undefined, out: (text: string) => void): boolean {

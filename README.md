@@ -165,7 +165,8 @@ does not report the e-mail, it asks for the label before the cookie.
 
 Move to the expired row and press **R** to renew just that login, or **Enter** to
 renew it and switch. A Claude account whose CLI profile is still signed in does not need it: **Enter**
-switches at once, and the limits stay hidden until you press **R**. For Claude and ChatGPT, `aiu` checks the e-mail and loads the
+switches at once, and the limits stay hidden until you press **R**. If the login of its CLI profile has ended
+too, see [Switch CLI profiles](#switch-cli-profiles). For Claude and ChatGPT, `aiu` checks the e-mail and loads the
 limits before saving the login under the existing label. For ChatGPT it also checks
 the subscription ID when available. After **R**, the cursor stays on the account even
 if the refreshed limits change the order. Ctrl+C during authorization returns to the picker.

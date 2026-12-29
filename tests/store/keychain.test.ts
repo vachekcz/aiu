@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { deleteSecret, readSecret, writeSecret } from '../../src/store/keychain.ts';
+import { DamagedSecretError, deleteSecret, readSecret, writeSecret } from '../../src/store/keychain.ts';
 
 const SERVICE = 'ai-usage-test';
 const ACCOUNT = 'test/probe';
@@ -59,6 +59,13 @@ describe('keychain store (real macOS Keychain)', () => {
   it('rejects a head that claims an absurd number of chunks', async () => {
     execFileSync('security', ['add-generic-password', '-U', '-s', SERVICE, '-a', ACCOUNT, '-w', 'chunks:999999999']);
     await expect(readSecret(ACCOUNT)).rejects.toThrow('Corrupted keychain entry');
+    await expect(readSecret(ACCOUNT)).rejects.toBeInstanceOf(DamagedSecretError);
+  });
+
+  it('reports a missing chunk as a damaged entry', async () => {
+    execFileSync('security', ['add-generic-password', '-U', '-s', SERVICE, '-a', ACCOUNT, '-w', 'chunks:2']);
+    await expect(readSecret(ACCOUNT)).rejects.toThrow('Incomplete keychain entry');
+    await expect(readSecret(ACCOUNT)).rejects.toBeInstanceOf(DamagedSecretError);
   });
 
   it('returns null for a missing account', async () => {

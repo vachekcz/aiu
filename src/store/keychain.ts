@@ -17,6 +17,9 @@ const INTERACTIVE_FAILURE = /: returned -?\d+/;
 // Characters that need no quoting inside `security -i` double-quoted arguments.
 const SAFE_ACCOUNT = /^[A-Za-z0-9_./@+-]+$/;
 
+/** The entry can be read but its value is lost, so only writing a new one helps. */
+export class DamagedSecretError extends Error {}
+
 interface RunResult {
   code: number;
   stdout: string;
@@ -98,12 +101,12 @@ export async function readSecret(account: string): Promise<string | null> {
   const head = await readItem(account);
   if (head === null) return null;
   const count = Number(/^chunks:(\d+)$/.exec(head)?.[1]);
-  if (!Number.isInteger(count) || count < 1 || count > MAX_CHUNKS) throw new Error(`Corrupted keychain entry for ${account}`);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_CHUNKS) throw new DamagedSecretError(`Corrupted keychain entry for ${account}`);
 
   const chunks = await Promise.all(
     Array.from({ length: count }, (_, index) => readItem(chunkItem(account, index))),
   );
-  if (chunks.some((chunk) => chunk === null)) throw new Error(`Incomplete keychain entry for ${account}`);
+  if (chunks.some((chunk) => chunk === null)) throw new DamagedSecretError(`Incomplete keychain entry for ${account}`);
   return Buffer.from(chunks.join(''), 'base64').toString('utf8');
 }
 

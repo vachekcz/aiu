@@ -1118,7 +1118,7 @@ describe('aiu switch', () => {
       io.answers = ['Bad Name', 'other', ' Team '];
       const { context } = await add('claude');
       expect(io.questions).toHaveLength(3);
-      expect(io.printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists/s);
+      expect(io.printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists for other@example\.com\. Choose another label\./s);
       expect(credentials.get('claude/main')).toEqual({ token: 'main' });
       expect(credentials.get('claude/other')).toEqual({ token: 'other' });
       expect(credentials.get('claude/team')).toEqual({ token: 'new' });
@@ -1130,7 +1130,7 @@ describe('aiu switch', () => {
       options.providers!.chatgpt!.sameSubscription = () => false;
       io.answers = ['pro', 'team'];
       const { context } = await add('chatgpt');
-      expect(io.printed.join('\n').match(/chatgpt\/pro is a different subscription/g)).toHaveLength(2);
+      expect(io.printed.join('\n').match(/chatgpt\/pro is a different subscription with the same e-mail\. Choose another label\./g)).toHaveLength(2);
       expect(io.printed.join('\n')).not.toContain('switch accounts in the browser');
       expect(io.questions).toEqual(Array(2).fill('New label for this account, e.g. team: '));
       expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });

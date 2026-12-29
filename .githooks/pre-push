@@ -51,8 +51,9 @@ fi
 hook_step "Doc links" -- node --run docs:links
 
 # Docs-only push: the link check above is the whole subset. Same patterns as
-# the `changes` job in CI.
-if hook_docs_only 'docs/*' '*.md' 'LICENSE' '.github/ISSUE_TEMPLATE/*' '.github/pull_request_template.md'; then
+# the `changes` job in CI. Under docs/ only Markdown counts: a unit test compares
+# docs/examples/*.svg with the output.
+if hook_docs_only '*.md' 'LICENSE' '.github/ISSUE_TEMPLATE/*' '.github/pull_request_template.md'; then
   echo "✅ Docs only — pushing."
   exit 0
 fi

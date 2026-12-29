@@ -21,7 +21,6 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - "docs/**"
       - "**.md"
       - "LICENSE"
       - ".github/ISSUE_TEMPLATE/**"
@@ -48,7 +47,8 @@ jobs:
   # Decides whether the PR touches anything that can change behaviour. A
   # deny-list on purpose: a missing entry runs CI needlessly (cheap), whereas a
   # missing entry in an allow-list would skip CI on a real change (expensive).
-  # ci.yml itself is not excluded: a change to CI must run CI.
+  # ci.yml itself is not excluded: a change to CI must run CI. Under docs/ only
+  # Markdown is: a unit test compares docs/examples/*.svg with the output.
   changes:
     name: Detect changes
     if: github.event_name == 'pull_request'
@@ -69,7 +69,6 @@ jobs:
           filters: |
             code:
               - '**'
-              - '!docs/**'
               - '!**/*.md'
               - '!LICENSE'
               - '!.github/ISSUE_TEMPLATE/**'

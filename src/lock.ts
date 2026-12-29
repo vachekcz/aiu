@@ -1,25 +1,30 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { configDir } from './store/accounts.ts';
+import { configDir } from './store/configDir.ts';
 
 const RETRY_INTERVAL_MS = 50;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const hasCode = (error: unknown, ...codes: string[]): boolean =>
+  codes.includes((error as NodeJS.ErrnoException).code ?? '');
 
 async function unlinkIfPresent(file: string): Promise<void> {
   await unlink(file).catch((error: unknown) => {
-    if (!isMissing(error)) throw error;
+    if (!hasCode(error, 'ENOENT')) throw error;
   });
 }
 
-const readOwner = (lockFile: string): Promise<string | null> =>
-  readFile(lockFile, 'utf8').catch((error: unknown) => {
-    if (isMissing(error)) return null;
+/** The name of the holder's file, or undefined for a free lock. */
+async function readHolder(lockDir: string): Promise<string | undefined> {
+  try {
+    return (await readdir(lockDir))[0];
+  } catch (error) {
+    if (hasCode(error, 'ENOENT')) return undefined;
     throw error;
-  });
+  }
+}
 
 function isProcessGone(pid: number): boolean {
   try {
@@ -32,41 +37,50 @@ function isProcessGone(pid: number): boolean {
 }
 
 /** A lock is stale when it is old or its holder is gone (e.g. a run killed by Ctrl-C, which skips `finally`). */
-async function isStale(lockFile: string, staleMs: number): Promise<boolean> {
+async function isStale(lockDir: string, holder: string, staleMs: number): Promise<boolean> {
   try {
-    const { mtimeMs } = await stat(lockFile);
+    const { mtimeMs } = await stat(join(lockDir, holder));
     if (Date.now() - mtimeMs > staleMs) return true;
-    const pid = Number((await readFile(lockFile, 'utf8')).split(' ')[0]);
+    const pid = Number(holder.split('-')[0]);
     return Number.isInteger(pid) && pid > 0 && isProcessGone(pid);
   } catch {
     return false;
   }
 }
 
-async function tryAcquire(lockFile: string, owner: string): Promise<boolean> {
-  let handle;
+/** Puts the holder's file in place in one step: a rename replaces an empty directory, never one with a file in it. */
+async function moveIn(lockDir: string, holder: string): Promise<boolean> {
+  const prepared = `${lockDir}.${holder}`;
   try {
-    handle = await open(lockFile, 'wx');
+    await mkdir(prepared, { mode: 0o700 });
+    await writeFile(join(prepared, holder), '', { mode: 0o600 });
+    await rename(prepared, lockDir);
+    return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    await rm(prepared, { recursive: true, force: true });
+    if (hasCode(error, 'ENOTEMPTY', 'EEXIST')) return false;
     throw error;
   }
-  try {
-    await handle.writeFile(owner);
-  } catch (error) {
-    await handle.close().catch(() => undefined);
-    await unlinkIfPresent(lockFile);
-    throw error;
+}
+
+async function tryAcquire(lockDir: string, holder: string, staleMs: number): Promise<boolean> {
+  const current = await readHolder(lockDir);
+  if (current !== undefined) {
+    if (!(await isStale(lockDir, current, staleMs))) return false;
+    // Removes only the holder judged stale. Whoever took the lock over meanwhile has another file name.
+    await unlinkIfPresent(join(lockDir, current));
   }
-  await handle.close();
-  return true;
+  return moveIn(lockDir, holder);
 }
 
 /**
- * Cross-process mutex based on an exclusively created lock file in `<configDir>/locks`.
+ * Cross-process mutex based on a directory `<configDir>/locks/<name>`.
  * Guards token refreshes: refresh tokens rotate, so two concurrent refreshes would log one run out.
- * The file holds "<pid> <random token>"; only the holder whose token is still in the file releases it,
- * so a holder whose lock was taken over as stale cannot delete the new holder's lock.
+ * Also guards rewriting the accounts list, where the later of two writes would drop the other's change.
+ * The directory of a held lock has one file, named "<pid>-<random token>" after the holder; without it
+ * the lock is free. Everybody removes a holder by that name, so neither a release nor a takeover can
+ * delete the lock of whoever took over meanwhile. A holder older than `staleMs` can still lose its lock
+ * while it runs.
  */
 export async function withFileLock<T>(
   name: string,
@@ -74,25 +88,21 @@ export async function withFileLock<T>(
   options: { timeoutMs?: number; staleMs?: number } = {},
 ): Promise<T> {
   const { timeoutMs = 15_000, staleMs = 60_000 } = options;
-  const lockDir = join(configDir(), 'locks');
-  const lockFile = join(lockDir, `${name}.lock`);
-  const owner = `${process.pid} ${randomBytes(8).toString('hex')}`;
-  await mkdir(lockDir, { recursive: true, mode: 0o700 });
+  const locksDir = join(configDir(), 'locks');
+  const lockDir = join(locksDir, name);
+  const holder = `${process.pid}-${randomBytes(8).toString('hex')}`;
+  await mkdir(locksDir, { recursive: true, mode: 0o700 });
 
   const deadline = Date.now() + timeoutMs;
-  while (!(await tryAcquire(lockFile, owner))) {
-    if (await isStale(lockFile, staleMs)) {
-      await unlinkIfPresent(lockFile);
-    } else {
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for lock ${name}`);
-      await sleep(RETRY_INTERVAL_MS);
-    }
+  while (!(await tryAcquire(lockDir, holder, staleMs))) {
+    if (Date.now() >= deadline) throw new Error(`Timed out waiting for lock ${name}`);
+    await sleep(RETRY_INTERVAL_MS);
   }
 
   try {
     return await fn();
   } finally {
     // Releasing is best effort: a leftover lock goes stale once this process exits.
-    if ((await readOwner(lockFile).catch(() => null)) === owner) await unlinkIfPresent(lockFile).catch(() => undefined);
+    await unlinkIfPresent(join(lockDir, holder)).catch(() => undefined);
   }
 }

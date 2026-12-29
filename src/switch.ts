@@ -161,15 +161,13 @@ async function selectAccount(
 
 const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessions keep their profile.';
 
-const hasFailed = (state: UsageState): boolean => (state.failedIds?.size ?? 0) > 0;
-
 const pickerData = (state: UsageState, failure?: string): PickerData => ({
   usages: state.usages,
   activeIds: state.activeIds,
   manualLogins: state.manualLogins,
   updatedAt: oldestFetch(state),
   checkedAt: state.checkedAt,
-  failed: hasFailed(state),
+  failed: (state.failedIds?.size ?? 0) > 0,
   ...(failure ? { failure } : {}),
 });
 
@@ -203,11 +201,9 @@ export async function pickAndSwitch(
     return pickerData(state, adopt(fresh));
   };
   while (true) {
-    const live = {
-      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, failed: hasFailed(state), failure: refreshFailure(staleRows(state.usages)), load,
-    };
-    const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
-      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, live, addable: logins.services,
+    const data = pickerData(state, refreshFailure(staleRows(state.usages)));
+    const choice = await deps.pick(data, deps.now(), deps.color, {
+      tools: state.tools, selectedId, notice, live: { intervalMs: REFRESH_INTERVAL_MS, now: deps.now, load }, addable: logins.services,
     });
     if (!choice) return 0;
     selectedId = choice.id;

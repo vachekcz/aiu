@@ -190,13 +190,16 @@ describe('aiu', () => {
 
     it('no longer reports a failed refresh after the only old row is reauthorized', async () => {
       await rateLimitedAccount();
-      const seen: (boolean | undefined)[] = [];
-      const pick: typeof pickAccount = async (data) => {
-        seen.push(data.failed);
+      const seen: Pick<PickerData, 'failed' | 'failure'>[] = [];
+      const pick: typeof pickAccount = async ({ failed, failure }) => {
+        seen.push({ failed, failure });
         return seen.length === 1 ? { action: 'reauthorize', id: 'claude/personal' } : null;
       };
       expect(await main([], { ...cached(), interactive: true, pick })).toBe(0);
-      expect(seen).toEqual([true, false]);
+      expect(seen).toEqual([
+        { failed: true, failure: 'Could not refresh claude/personal: Claude usage HTTP 429' },
+        { failed: false, failure: undefined },
+      ]);
     });
 
     it.each([

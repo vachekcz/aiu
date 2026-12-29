@@ -17,13 +17,14 @@ const accounts = [
 ];
 
 type PickOptions = NonNullable<Parameters<typeof pickAccount>[3]>;
-type Opening = Partial<Omit<PickerData, 'usages' | 'failed'>> & PickOptions & { now?: Date; color?: ColorMode };
+type Opening = Partial<Omit<PickerData, 'usages'>> & PickOptions & { now?: Date; color?: ColorMode };
 
 /** Opens the picker on a fake terminal. By default nothing is active and the rows were loaded just now. */
-const open = (
-  tty: ReturnType<typeof terminal>, usages: AccountUsage[],
-  { activeIds = new Set(), manualLogins, now: at = now, updatedAt = at, checkedAt = at, failure, color = 'none', ...options }: Opening = {},
-) => pickAccount({ usages, activeIds, manualLogins, updatedAt, checkedAt, failure }, at, color, { ...tty.streams, ...options });
+const open = (tty: ReturnType<typeof terminal>, usages: AccountUsage[], opening: Opening = {}) => {
+  const { activeIds = new Set(), manualLogins, now: at = now, updatedAt = at, checkedAt = at, failed: stale, failure, color = 'none', ...options } = opening;
+  const data = { usages, activeIds, manualLogins, updatedAt, checkedAt, failed: stale, failure };
+  return pickAccount(data, at, color, { ...tty.streams, ...options });
+};
 
 describe('interactive account picker', () => {
   it('keeps recommendations, all three tools and controls in a resized 80×24 picker', async () => {
@@ -542,6 +543,19 @@ describe('live refresh', () => {
     expect(first).toContain('R Reauthorize  Space Refresh  Q Quit');
     expect(tick).toMatch(/^╭─ Use now ─+ Updated 1s ago · refresh in 59s ─╮$/);
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 0, /─ Refresh failed · data 0s old · retry in 1m 0s ─╮$/],
+    [false, 30_000, /─ Updated 30s ago · refresh in 1m 0s ─╮$/],
+  ])('trusts failed: %s over the age of the rows', async (failure, ageMs, status) => {
+    const tty = terminal();
+    const updatedAt = new Date(now.getTime() - ageMs);
+    const picking = open(tty, accounts, { failed: failure, updatedAt, live: liveWith(vi.fn<Load>()) });
+    const frame = tty.screen();
+    tty.input.write('q');
+    await picking;
+    expect(top(frame)).toMatch(status);
   });
 
   it('loads again after the interval and shows the new limits', async () => {

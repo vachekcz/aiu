@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadCredentials } from '../../src/store/credentials.ts';
 import * as keychain from '../../src/store/keychain.ts';
 
-vi.mock('../../src/store/keychain.ts', { spy: true });
+// Replaces the writes too: the default service holds the real logins.
+vi.mock('../../src/store/keychain.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof keychain>(),
+  readSecret: vi.fn(),
+  writeSecret: vi.fn(),
+  deleteSecret: vi.fn(),
+}));
 
 describe('loadCredentials', () => {
   afterEach(() => {

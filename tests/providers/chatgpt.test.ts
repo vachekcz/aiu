@@ -175,6 +175,30 @@ describe('chatgptProvider.refresh', () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, status));
     await expect(chatgptProvider.refresh(credentials, new AbortController().signal)).rejects.toBeInstanceOf(AuthExpiredError);
   });
+
+  it.each([
+    ['is not a JWT', 'not-a-jwt'],
+    ['does not hold JSON', 'a.bm90LWpzb24.c'],
+    ['holds no claims', 'a.bnVsbA.c'],
+    ['has an empty account id', jwt({ 'https://api.openai.com/auth': { chatgpt_account_id: '' } })],
+  ])('keeps the rotated token and the account id when the id_token %s', async (_problem, idToken) => {
+    const accessToken = jwt({ exp: 1_900_000_000 });
+    fetchMock.mockResolvedValue(jsonResponse({ access_token: accessToken, refresh_token: 'new-rt', id_token: idToken }));
+    const refreshed = await chatgptProvider.refresh(credentials, new AbortController().signal);
+    expect(refreshed).toEqual({ accessToken, refreshToken: 'new-rt', accountId: 'acc-1', expiresAt: 1_900_000_000_000 });
+  });
+
+  it('keeps the rotated token when its expiry is unknown and refreshes it next time', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ access_token: 'opaque', refresh_token: 'new-rt' }));
+    const refreshed = await chatgptProvider.refresh(credentials, new AbortController().signal);
+    expect(refreshed).toMatchObject({ accessToken: 'opaque', refreshToken: 'new-rt', accountId: 'acc-1' });
+    expect(chatgptProvider.needsRefresh(refreshed, new Date())).toBe(true);
+  });
+
+  it('rejects a response without an access token', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ refresh_token: 'new-rt', expires_in: 3600 }));
+    await expect(chatgptProvider.refresh(credentials, new AbortController().signal)).rejects.toThrow('Unexpected ChatGPT token response');
+  });
 });
 
 describe('chatgptProvider.fetchUsage', () => {

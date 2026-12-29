@@ -82,11 +82,16 @@ describe('buildClaudeAuthorizeUrl', () => {
       state: 'st',
     });
   });
+
+  it('fills in the e-mail when it is known', () => {
+    const url = new URL(buildClaudeAuthorizeUrl('ch', 'st', 'me+work@example.com'));
+    expect(url.searchParams.get('login_hint')).toBe('me+work@example.com');
+  });
 });
 
-/** Pastes a code built from the state in the URL that the login opened. */
+/** Pastes a code built from the state in the URL that the login opened or copied. */
 function pastes(code: (state: string) => string): FakeLoginIO {
-  const io: FakeLoginIO = fakeLoginIO({ answers: [() => code(new URL(io.opened[0]!).searchParams.get('state')!)] });
+  const io: FakeLoginIO = fakeLoginIO({ answers: [() => code(new URL((io.opened[0] ?? io.copied[0])!).searchParams.get('state')!)] });
   return io;
 }
 
@@ -106,6 +111,34 @@ describe('claudeProvider.login', () => {
     });
     await expect(claudeProvider.login({ ...io, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('for a known e-mail', () => {
+    const signIn = async (io: FakeLoginIO) => {
+      fetchMock.mockResolvedValue(jsonResponse({ access_token: 'at', refresh_token: 'rt', expires_in: 28800 }));
+      await claudeProvider.login({ ...io, loginHint: 'me@example.com' });
+      return io.printed.join('\n');
+    };
+
+    it('copies the link for a private window instead of opening the browser, which may use another account', async () => {
+      const io = pastes((state) => `thecode#${state}`);
+      const printed = await signIn(io);
+      expect(io.opened).toEqual([]);
+      expect(io.copied).toEqual([expect.stringContaining('login_hint=me%40example.com')]);
+      expect(printed).toMatch(/copied.*private window.*me@example\.com/s);
+      expect(printed).toContain(io.copied[0]);
+    });
+
+    it('asks to copy the link by hand when the clipboard does not work', async () => {
+      const io = pastes((state) => `thecode#${state}`);
+      const { copy } = io;
+      io.copy = async (text) => (await copy(text), false);
+      const printed = await signIn(io);
+      expect(io.opened).toEqual([]);
+      expect(printed).toMatch(/Copy this link.*private window/s);
+      expect(printed).not.toContain('copied');
+      expect(printed).toContain(io.copied[0]);
+    });
   });
 
   it('exchanges the pasted code for tokens', async () => {

@@ -223,7 +223,7 @@ async function reauthorize(deps: LoginDeps, account: Account) {
   if (!provider?.reportsIdentity || !email) throw new Error('Cannot verify the account e-mail.');
   return cancellable(async (signal) => {
     deps.io.print(`Reauthorize ${id} as ${email}. Press Ctrl+C to cancel.`);
-    const result = await provider.login({ ...deps.io, signal }).catch(() => {
+    const result = await provider.login({ ...deps.io, signal, loginHint: email }).catch(() => {
       throw new Error('Login failed or cancelled. Saved login unchanged.');
     });
     signal.throwIfAborted();

@@ -168,7 +168,14 @@ renew it and switch. A Claude account whose CLI profile is still signed in does 
 switches at once, and the limits stay hidden until you press **R**. If the login of its CLI profile has ended
 too, see [Switch CLI profiles](#switch-cli-profiles). For Claude and ChatGPT, `aiu` checks the e-mail and loads the
 limits before saving the login under the existing label. For ChatGPT it also checks
-the subscription ID when available. After **R**, the cursor stays on the account even
+the subscription ID when available.
+
+A browser signed in to claude.ai offers only the account it uses. To renew a Claude login, `aiu` therefore does
+not open the browser but copies a sign-in link with the e-mail filled in. Paste it into a private window, and
+if claude.ai e-mails you a link, open that one in the same window too. When your browser already uses the
+right account, open the printed link directly instead.
+
+After **R**, the cursor stays on the account even
 if the refreshed limits change the order. Ctrl+C during authorization returns to the picker.
 If the new login was already saved, the picker keeps its updated limits and cancels the switch.
 

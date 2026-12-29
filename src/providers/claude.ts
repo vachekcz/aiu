@@ -1,5 +1,5 @@
 import { createPkce, createState } from '../oauth/pkce.ts';
-import { severityForPercent, type Limit, type LimitKind, type Provider, type Severity, type UsageSnapshot } from '../types.ts';
+import { severityForPercent, type Limit, type LimitKind, type LoginIO, type Provider, type Severity, type UsageSnapshot } from '../types.ts';
 import { asArray, asDate, asNumber, asRecord, asString, checkResponse, readJson } from './parsing.ts';
 
 // OAuth parameters of Claude Code (verified against Claude Code 2.1.327).
@@ -81,7 +81,7 @@ export function parseClaudeUsage(json: unknown): UsageSnapshot {
   return { limits: legacy.filter((limit) => limit !== null) };
 }
 
-export function buildClaudeAuthorizeUrl(challenge: string, state: string): string {
+export function buildClaudeAuthorizeUrl(challenge: string, state: string, loginHint?: string): string {
   const url = new URL(AUTHORIZE_URL);
   url.search = new URLSearchParams({
     code: 'true',
@@ -92,8 +92,28 @@ export function buildClaudeAuthorizeUrl(challenge: string, state: string): strin
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
+    ...(loginHint ? { login_hint: loginHint } : {}),
   }).toString();
   return url.toString();
+}
+
+/**
+ * A signed-in browser offers only its own account and ignores the hint, and no URL parameter makes it ask.
+ * A private window is signed out, but not every browser can open one from the command line.
+ */
+async function offerPrivateLogin(io: LoginIO, url: string, email: string): Promise<void> {
+  const copied = await io.copy(url);
+  io.print(copied
+    ? `The sign-in link is copied. Paste it into a private window of your browser and sign in as ${email}.`
+    : `Copy this link into a private window of your browser and sign in as ${email}.`);
+  io.print(`A browser already signed in to that account can open it directly:\n${url}`);
+}
+
+async function openLogin(io: LoginIO, url: string): Promise<void> {
+  io.print('Sign in to Claude in your browser.');
+  io.print('To use a different account, switch accounts on claude.ai first or use a private window.');
+  io.print(`If the browser does not open, visit:\n${url}`);
+  await io.openUrl(url);
 }
 
 async function requestTokens(body: Record<string, string>, signal?: AbortSignal): Promise<Record<string, unknown>> {
@@ -128,11 +148,8 @@ export const claudeProvider: Provider<ClaudeCredentials> = {
     io.signal?.throwIfAborted();
     const { verifier, challenge } = createPkce();
     const state = createState();
-    io.print('Sign in to Claude in your browser.');
-    io.print('To use a different account, switch accounts on claude.ai first or use a private window.');
-    const url = buildClaudeAuthorizeUrl(challenge, state);
-    io.print(`If the browser does not open, visit:\n${url}`);
-    await io.openUrl(url);
+    const url = buildClaudeAuthorizeUrl(challenge, state, io.loginHint);
+    await (io.loginHint ? offerPrivateLogin(io, url, io.loginHint) : openLogin(io, url));
 
     io.signal?.throwIfAborted();
     const pasted = (await io.prompt('Paste the code shown after login: ', { secret: true })).trim();

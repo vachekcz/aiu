@@ -760,10 +760,12 @@ describe('aiu switch', () => {
     const id = 'claude/main';
     pick.mockResolvedValueOnce({ action: 'reauthorize', id });
     const provider = options.providers!.claude!;
-    provider.login = async () => ({ identity: 'Me@Example.com', credentials: { token: 'new' } });
+    const login = vi.fn<typeof provider.login>(async () => ({ identity: 'Me@Example.com', credentials: { token: 'new' } }));
+    provider.login = login;
     const save = vi.spyOn(options, 'saveCredentials');
     const upsert = vi.spyOn(options, 'upsertAccount');
     expect(await main([], options)).toBe(0);
+    expect(login).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ loginHint: 'me@example.com' }));
     expect(save).toHaveBeenCalledExactlyOnceWith(id, { token: 'new' });
     expect(upsert).not.toHaveBeenCalled();
     expect(locks.filter((name) => name === 'claude__main')).toHaveLength(2);

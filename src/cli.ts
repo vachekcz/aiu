@@ -94,6 +94,11 @@ const terminalIO: LoginIO = {
       // Opening the browser is best effort; the URL is also printed.
       execFile('open', [url], () => resolve());
     }),
+  copy: (text) =>
+    new Promise((resolve) => {
+      const { stdin } = execFile('pbcopy', (error) => resolve(!error));
+      stdin?.on('error', () => undefined).end(text);
+    }),
 };
 
 const defaultDeps = (): CliDeps => ({

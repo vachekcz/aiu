@@ -126,6 +126,7 @@ jobs:
   # neither pnpm nor an install. The pre-push hook runs the same step.
   docs:
     name: Doc links
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

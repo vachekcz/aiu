@@ -1,19 +1,18 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeAccounts, findProfile, grokHomes, nativeProfiles, type ProfileDeps } from '../src/profiles.ts';
 import { HOME_VARIABLE } from '../src/shell.ts';
 import type { Account } from '../src/types.ts';
+import { tempDir } from './helpers/tempDir.ts';
 
 const work: Account = { provider: 'claude', label: 'work', identity: 'Work@example.com' };
 let dir: string;
 let profiles: ProfileDeps;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-profiles-'));
+  dir = await tempDir({ config: true });
   vi.stubEnv('HOME', dir);
-  vi.stubEnv('AI_USAGE_CONFIG_DIR', dir);
   vi.stubEnv('GROK_CLI_CHAT_PROXY_BASE_URL', undefined);
   for (const variable of Object.values(HOME_VARIABLE)) {
     vi.stubEnv(variable, undefined);
@@ -22,10 +21,7 @@ beforeEach(async () => {
   profiles = { email: vi.fn(async () => null), login: vi.fn(async () => {}) };
 });
 
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await rm(dir, { recursive: true, force: true });
-});
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('active CLI identities', () => {
   it('uses the current profile, matches by identity and ignores a different unavailable tool', async () => {

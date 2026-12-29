@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { inspectTools, isNewer, resolveToolId, updateTool, UPDATE_TIMEOUT_MS, type CommandResult, type ToolDeps } from '../src/tools.ts';
+import { tempDir } from './helpers/tempDir.ts';
 import { fakeToolDeps, NOT_RUN, ok } from './helpers/tools.ts';
 
 const NOW = new Date('2026-11-22T12:00:00Z');
@@ -26,7 +26,7 @@ const cacheFile = () => join(dir, 'tool-versions.json');
 const readCache = async () => JSON.parse(await readFile(cacheFile(), 'utf8')) as Record<string, { latest: string; checkedAt: string }>;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-tools-'));
+  dir = await tempDir();
   now = NOW;
   installed = { claude: '2.1.330 (Claude Code)', codex: 'codex-cli 0.171.0', grok: 'grok 1.0.89 (28be5bb1bf65) [stable]' };
   registry = { '@anthropic-ai/claude-code': '2.1.341', '@openai/codex': '0.171.0' };
@@ -34,10 +34,6 @@ beforeEach(async () => {
   updates = {};
   commands = [];
   requests = [];
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 describe('isNewer', () => {

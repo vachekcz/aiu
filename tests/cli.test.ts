@@ -1,13 +1,14 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
 import { pickAccount, type PickerData } from '../src/picker.ts';
+import { fakeLoginIO, type FakeLoginIO } from './helpers/login.ts';
+import { tempDir } from './helpers/tempDir.ts';
 import { terminal } from './helpers/terminal.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
 import { fileUsageCache } from '../src/usageCache.ts';
-import { accountId, AuthExpiredError, type Account, type AccountUsage, type LoginIO, type Provider } from '../src/types.ts';
+import { accountId, AuthExpiredError, type Account, type AccountUsage, type Provider } from '../src/types.ts';
 import { fakeToolDeps, latestVersions, type FakeToolState } from './helpers/tools.ts';
 import { usageBuilders } from './helpers/usage.ts';
 
@@ -46,8 +47,6 @@ const fakeProvider: Provider<{ token: string }> = {
 
 const ranUpdate = (tool: string) => toolCommands.some((command) => command.startsWith(`${tool} update @`));
 
-const io: LoginIO = { print: () => undefined, prompt: async () => '', openUrl: async () => undefined };
-
 function deps(): Partial<CliDeps> {
   return {
     providers: { claude: fakeProvider as Provider<unknown> },
@@ -63,7 +62,7 @@ function deps(): Partial<CliDeps> {
     loadCredentials: async (id) => credentials.get(id) ?? null,
     saveCredentials: async (id, value) => void credentials.set(id, value),
     deleteCredentials: async (id) => void credentials.delete(id),
-    io,
+    io: fakeLoginIO(),
     out: (text) => (stdout += `${text}\n`),
     err: (text) => (stderr += `${text}\n`),
     now: () => NOW,
@@ -82,8 +81,7 @@ function deps(): Partial<CliDeps> {
 }
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-cli-'));
-  process.env.AI_USAGE_CONFIG_DIR = dir;
+  dir = await tempDir({ config: true });
   accounts = [];
   credentials = new Map();
   stdout = '';
@@ -93,10 +91,6 @@ beforeEach(async () => {
   latest = {};
   toolUpdates = {};
   toolCommands = [];
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 describe('aiu', () => {
@@ -165,7 +159,7 @@ describe('aiu', () => {
 
     /** An account known by the fake provider's identity whose limits are 3 minutes old and rate limited. */
     const rateLimitedAccount = async (percent = 10) => {
-      const { identity } = await fakeProvider.login(io);
+      const { identity } = await fakeProvider.login(fakeLoginIO());
       accounts = [{ provider: 'claude', label: 'personal', identity }];
       await fileUsageCache.write('claude/personal', {
         last: {
@@ -232,7 +226,7 @@ describe('aiu', () => {
 
 describe('aiu: Grok CLI usage', () => {
   const grokUsage = async (): Promise<AccountUsage> => ({
-    account: { provider: 'grok', label: 'ja@pvachek.cz', identity: 'ja@pvachek.cz' },
+    account: { provider: 'grok', label: 'me@example.com', identity: 'me@example.com' },
     status: 'ok',
     plan: 'SuperGrok',
     limits: [
@@ -250,7 +244,7 @@ describe('aiu: Grok CLI usage', () => {
   it('shows the signed-in grok CLI when no account was added with aiu login', async () => {
     expect(await main([], { ...deps(), grokCli: grokUsage })).toBe(0);
     expect(stdout).not.toContain('No accounts yet');
-    expect(stdout).toMatch(/★ Grok +Keep using +ja@pvachek\.cz/);
+    expect(stdout).toMatch(/★ Grok +Keep using +me@example\.com/);
     expect(stdout).toContain(' 20 %');
     expect(stdout).toContain('Grok Build 14 % · Grok Bot 6 %');
   });
@@ -258,7 +252,7 @@ describe('aiu: Grok CLI usage', () => {
   it('includes that account in --json', async () => {
     expect(await main(['--json'], { ...deps(), grokCli: grokUsage })).toBe(0);
     expect(JSON.parse(stdout).accounts[0]).toMatchObject({
-      id: 'grok/ja@pvachek.cz',
+      id: 'grok/me@example.com',
       provider: 'grok',
       active: true,
       plan: 'SuperGrok',
@@ -267,8 +261,8 @@ describe('aiu: Grok CLI usage', () => {
   });
 
   it('keeps an explicit grok login instead of the CLI session with the same label', async () => {
-    accounts = [{ provider: 'grok', label: 'ja@pvachek.cz' }];
-    credentials.set('grok/ja@pvachek.cz', { cookie: 'sso=abc', userAgent: 'test' });
+    accounts = [{ provider: 'grok', label: 'me@example.com' }];
+    credentials.set('grok/me@example.com', { cookie: 'sso=abc', userAgent: 'test' });
     const grok: Provider<unknown> = {
       id: 'grok',
       login: async () => ({ credentials: {} }),
@@ -416,8 +410,8 @@ describe('aiu login', () => {
   });
 
   it('accepts an e-mail address as label', async () => {
-    expect(await main(['login', 'claude', '--name', 'ja+ai@pvachek.cz'], deps())).toBe(0);
-    expect(credentials.has('claude/ja+ai@pvachek.cz')).toBe(true);
+    expect(await main(['login', 'claude', '--name', 'me+ai@example.com'], deps())).toBe(0);
+    expect(credentials.has('claude/me+ai@example.com')).toBe(true);
   });
 
   it('accepts a label of exactly 64 characters', async () => {
@@ -1011,9 +1005,7 @@ describe('aiu switch', () => {
   });
 
   describe('adding an account from the picker', () => {
-    let answers: (string | Error)[];
-    let questions: string[];
-    let printed: string[];
+    let io: FakeLoginIO;
     const signInAs = (identity: string | undefined, service: 'claude' | 'chatgpt' = 'claude') => {
       options.providers![service]!.login = async () => ({ credentials: { token: 'new' }, ...(identity ? { identity } : {}) });
     };
@@ -1032,20 +1024,8 @@ describe('aiu switch', () => {
     };
 
     beforeEach(() => {
-      answers = [];
-      questions = [];
-      printed = [];
-      options.io = {
-        print: (message) => void printed.push(message),
-        prompt: async (question) => {
-          questions.push(question);
-          const answer = answers.shift();
-          if (answer === undefined) throw new Error(`Unexpected question: ${question}`);
-          if (answer instanceof Error) throw answer;
-          return answer;
-        },
-        openUrl: async () => undefined,
-      };
+      io = fakeLoginIO();
+      options.io = io;
     });
 
     it('saves the login under its e-mail and returns to the new row with its limits', async () => {
@@ -1060,7 +1040,7 @@ describe('aiu switch', () => {
         selectedId: 'claude/new@example.com', notice: '✓ Added claude/new@example.com.',
         tools: [expect.objectContaining({ id: 'claude', installed: '2.1.330' })],
       });
-      expect(questions).toEqual([]);
+      expect(io.questions).toEqual([]);
       expect(apply).not.toHaveBeenCalled();
       expect(options.profiles!.login).not.toHaveBeenCalled();
     });
@@ -1075,10 +1055,10 @@ describe('aiu switch', () => {
 
     it('asks before renewing an account that is already added', async () => {
       signInAs('Me@Example.com');
-      answers = [''];
+      io.answers = [''];
       const { context, ids } = await add('claude', 'claude/other');
-      expect(questions).toEqual([expect.stringContaining('Press Enter to renew claude/main')]);
-      expect(printed.join('\n')).toMatch(/me@example\.com.*already added as claude\/main.*switch accounts in the browser/s);
+      expect(io.questions).toEqual([expect.stringContaining('Press Enter to renew claude/main')]);
+      expect(io.printed.join('\n')).toMatch(/me@example\.com.*already added as claude\/main.*switch accounts in the browser/s);
       expect(credentials.get('claude/main')).toEqual({ token: 'new' });
       expect(ids).toHaveLength(3);
       expect(context).toMatchObject({ selectedId: 'claude/main', notice: '✓ Renewed the login of claude/main.' });
@@ -1086,10 +1066,10 @@ describe('aiu switch', () => {
 
     it('adds a second account with the same e-mail under a new label, asking again about unusable ones', async () => {
       signInAs('me@example.com');
-      answers = ['Bad Name', 'other', ' Team '];
+      io.answers = ['Bad Name', 'other', ' Team '];
       const { context } = await add('claude');
-      expect(questions).toHaveLength(3);
-      expect(printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists/s);
+      expect(io.questions).toHaveLength(3);
+      expect(io.printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists/s);
       expect(credentials.get('claude/main')).toEqual({ token: 'main' });
       expect(credentials.get('claude/other')).toEqual({ token: 'other' });
       expect(credentials.get('claude/team')).toEqual({ token: 'new' });
@@ -1099,11 +1079,11 @@ describe('aiu switch', () => {
     it('does not replace the login of a different subscription with the same e-mail', async () => {
       signInAs('pro@example.com', 'chatgpt');
       options.providers!.chatgpt!.sameSubscription = () => false;
-      answers = ['pro', 'team'];
+      io.answers = ['pro', 'team'];
       const { context } = await add('chatgpt');
-      expect(printed.join('\n').match(/chatgpt\/pro is a different subscription/g)).toHaveLength(2);
-      expect(printed.join('\n')).not.toContain('switch accounts in the browser');
-      expect(questions).toEqual(Array(2).fill('New label for this account, e.g. team: '));
+      expect(io.printed.join('\n').match(/chatgpt\/pro is a different subscription/g)).toHaveLength(2);
+      expect(io.printed.join('\n')).not.toContain('switch accounts in the browser');
+      expect(io.questions).toEqual(Array(2).fill('New label for this account, e.g. team: '));
       expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });
       expect(context.selectedId).toBe('chatgpt/team');
     });
@@ -1146,10 +1126,10 @@ describe('aiu switch', () => {
     it('has no default when several accounts use the e-mail', async () => {
       accounts.push({ provider: 'claude', label: 'team', identity: 'me@example.com' });
       signInAs('me@example.com');
-      answers = ['', 'team'];
+      io.answers = ['', 'team'];
       const { context } = await add('claude');
-      expect(printed.join('\n')).toContain('(main, team)');
-      expect(questions[0]).not.toContain('Press Enter');
+      expect(io.printed.join('\n')).toContain('(main, team)');
+      expect(io.questions[0]).not.toContain('Press Enter');
       expect(credentials.get('claude/main')).toEqual({ token: 'main' });
       expect(credentials.get('claude/team')).toEqual({ token: 'new' });
       expect(context.notice).toBe('✓ Renewed the login of claude/team.');
@@ -1160,7 +1140,7 @@ describe('aiu switch', () => {
       ['an e-mail too long for a label', `${'a'.repeat(60)}@example.com`],
     ])('asks for a label after a login with %s', async (_name, identity) => {
       signInAs(identity);
-      answers = ['work'];
+      io.answers = ['work'];
       expect((await add('claude')).context.selectedId).toBe('claude/work');
       expect(credentials.get('claude/work')).toEqual({ token: 'new' });
     });
@@ -1168,22 +1148,22 @@ describe('aiu switch', () => {
     it('never takes over a label that spells the e-mail but belongs to another account', async () => {
       accounts[1] = { provider: 'claude', label: 'new@example.com', identity: 'other@example.com' };
       signInAs('new@example.com');
-      answers = ['new'];
+      io.answers = ['new'];
       expect((await add('claude')).context.selectedId).toBe('claude/new');
-      expect(questions).toEqual(['New label for this account, e.g. team: ']);
+      expect(io.questions).toEqual(['New label for this account, e.g. team: ']);
       expect(accounts.map(accountId)).toContain('claude/new@example.com');
     });
 
     it('asks for the label of a Grok session before its cookie', async () => {
       const login = vi.fn<Provider<unknown>['login']>(async () => {
-        expect(questions).toHaveLength(2);
+        expect(io.questions).toHaveLength(2);
         return { credentials: { token: 'cookie' } };
       });
       accounts.push({ provider: 'grok', label: 'web' });
       options.providers!.grok = { ...(fakeProvider as Provider<unknown>), id: 'grok', reportsIdentity: undefined, login };
-      answers = ['web', 'work'];
+      io.answers = ['web', 'work'];
       const { context } = await add('grok');
-      expect(printed.join('\n')).toMatch(/grok login.*grok\/web already exists/s);
+      expect(io.printed.join('\n')).toMatch(/grok login.*grok\/web already exists/s);
       expect(credentials.has('grok/web')).toBe(false);
       expect(credentials.get('grok/work')).toEqual({ token: 'cookie' });
       expect(context).toMatchObject({ selectedId: 'grok/work', notice: '✓ Added grok/work.' });
@@ -1192,7 +1172,7 @@ describe('aiu switch', () => {
     it.each(['failed login', 'cancelled question', 'Ctrl+C in the browser step', 'failed save', 'failed account list'])(
       'returns to the row it was on and changes nothing after a %s', async (reason) => {
         signInAs(reason === 'cancelled question' ? 'me@example.com' : 'new@example.com');
-        answers = [new Error('confidential response')];
+        io.answers = [new Error('confidential response')];
         const provider = options.providers!.claude!;
         if (reason === 'failed login') provider.login = async () => { throw new Error('confidential response'); };
         if (reason === 'Ctrl+C in the browser step') {

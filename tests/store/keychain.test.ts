@@ -47,7 +47,7 @@ describe('keychain store (real macOS Keychain)', () => {
   });
 
   it('round-trips an account named by e-mail address', async () => {
-    const account = 'test/ja+ai@pvachek.cz';
+    const account = 'test/me+ai@example.com';
     try {
       await writeSecret(account, 'value');
       expect(await readSecret(account)).toBe('value');

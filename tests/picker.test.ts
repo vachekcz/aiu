@@ -238,7 +238,7 @@ describe('interactive account picker', () => {
     tty.output.columns = 38;
     tty.output.rows = 8;
     const { astra, limit } = usageBuilders(now);
-    const prefix = 'long-company-teams-with-multiple-identities@customer.example.';
+    const prefix = 'long-company-teams-with-multiple-identities.customer.example.';
     const rows = ['com', 'cat'].map((ending) => ok('chatgpt', prefix + ending, [
       session(40, 2), week(100, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
     ]));

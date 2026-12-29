@@ -1,18 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configDir, listAccounts, removeAccount, upsertAccount } from '../../src/store/accounts.ts';
-
-let dir: string;
+import { tempDir } from '../helpers/tempDir.ts';
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-accounts-'));
-  process.env.AI_USAGE_CONFIG_DIR = dir;
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await tempDir({ config: true });
 });
 
 describe('accounts store', () => {
@@ -32,7 +25,7 @@ describe('accounts store', () => {
   });
 
   it('treats an empty AI_USAGE_CONFIG_DIR as unset', () => {
-    process.env.AI_USAGE_CONFIG_DIR = '';
+    vi.stubEnv('AI_USAGE_CONFIG_DIR', '');
     expect(configDir()).toBe(join(homedir(), '.config', 'ai-usage'));
   });
 

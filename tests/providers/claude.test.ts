@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildClaudeAuthorizeUrl, claudeProvider, parseClaudeUsage } from '../../src/providers/claude.ts';
-import { AuthExpiredError, type LoginIO } from '../../src/types.ts';
+import { AuthExpiredError } from '../../src/types.ts';
 import { stubFetch } from '../helpers/fetch.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
 import { jsonResponse } from '../helpers/http.ts';
+import { fakeLoginIO, type FakeLoginIO } from '../helpers/login.ts';
 
 const fixture = loadFixture('claude-usage');
 const NOW = new Date('2026-11-18T22:00:00Z');
@@ -84,21 +85,15 @@ describe('buildClaudeAuthorizeUrl', () => {
   });
 });
 
-function fakeIO(pasted: (state: string) => string): LoginIO & { opened: string[] } {
-  const opened: string[] = [];
-  return {
-    opened,
-    print: () => undefined,
-    openUrl: async (url) => {
-      opened.push(url);
-    },
-    prompt: async () => pasted(new URL(opened[0] ?? 'http://x').searchParams.get('state') ?? ''),
-  };
+/** Pastes a code built from the state in the URL that the login opened. */
+function pastes(code: (state: string) => string): FakeLoginIO {
+  const io: FakeLoginIO = fakeLoginIO({ answers: [() => code(new URL(io.opened[0]!).searchParams.get('state')!)] });
+  return io;
 }
 
 describe('claudeProvider.login', () => {
   it('does not open a browser for an already cancelled login', async () => {
-    const io = fakeIO(() => '');
+    const io = pastes(() => '');
     await expect(claudeProvider.login({ ...io, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
     expect(io.opened).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -106,7 +101,7 @@ describe('claudeProvider.login', () => {
 
   it('does not submit a pasted code after cancellation', async () => {
     const controller = new AbortController();
-    const io = fakeIO((state) => {
+    const io = pastes((state) => {
       controller.abort();
       return `thecode#${state}`;
     });
@@ -123,7 +118,7 @@ describe('claudeProvider.login', () => {
         account: { email_address: 'me@example.com' },
       }),
     );
-    const io = fakeIO((state) => `thecode#${state}`);
+    const io = pastes((state) => `thecode#${state}`);
 
     const { signal } = new AbortController();
     const result = await claudeProvider.login({ ...io, signal });
@@ -150,11 +145,11 @@ describe('claudeProvider.login', () => {
   });
 
   it('rejects a pasted code with a different state', async () => {
-    await expect(claudeProvider.login(fakeIO(() => 'thecode#other'))).rejects.toThrow('OAuth state mismatch');
+    await expect(claudeProvider.login(pastes(() => 'thecode#other'))).rejects.toThrow('OAuth state mismatch');
   });
 
   it('asks for the whole pasted code when the state part is missing', async () => {
-    await expect(claudeProvider.login(fakeIO(() => 'thecode'))).rejects.toThrow('including the part after "#"');
+    await expect(claudeProvider.login(pastes(() => 'thecode'))).rejects.toThrow('including the part after "#"');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

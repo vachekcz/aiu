@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { collectUsage, type CollectDeps } from '../src/collect.ts';
 import { withFileLock } from '../src/lock.ts';
 import { RateLimitedError, type Account, type Provider, type UsageSnapshot } from '../src/types.ts';
 import { fileUsageCache } from '../src/usageCache.ts';
+import { tempDir } from './helpers/tempDir.ts';
 
 const START = new Date('2026-12-24T10:00:00Z');
 const account: Account = { provider: 'claude', label: 'personal' };
@@ -19,15 +19,9 @@ let clock: Date;
 let fetchUsage: ReturnType<typeof vi.fn<() => Promise<UsageSnapshot>>>;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-cache-'));
-  vi.stubEnv('AI_USAGE_CONFIG_DIR', dir);
+  dir = await tempDir({ config: true });
   clock = START;
   fetchUsage = vi.fn(async () => snapshot);
-});
-
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await rm(dir, { recursive: true, force: true });
 });
 
 const later = (ms: number) => { clock = new Date(clock.getTime() + ms); };

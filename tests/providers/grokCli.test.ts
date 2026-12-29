@@ -1,15 +1,15 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { collectGrokCliUsage, mergeGrokCliUsage, parseGrokCliBilling, parseGrokCliPlan } from '../../src/providers/grokCli.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
 import { jsonResponse } from '../helpers/http.ts';
+import { tempDir } from '../helpers/tempDir.ts';
 
 const billingFixture = loadFixture('grok-cli-billing');
 const PERIOD_END = new Date('2026-12-16T13:46:48.882+00:00');
 const TOKEN = 'cli-access-token';
-const EMAIL = 'ja@pvachek.cz';
+const EMAIL = 'me@example.com';
 
 const fetchMock = vi.fn<typeof fetch>();
 let home: string;
@@ -29,9 +29,9 @@ function collect() {
   return collectGrokCliUsage({ home, fetch: fetchMock, timeoutMs: 5_000, baseUrl: 'https://cli.test/v1' });
 }
 
-afterEach(async () => {
+beforeEach(async () => {
+  home = await tempDir();
   fetchMock.mockReset();
-  if (home) await rm(home, { recursive: true, force: true });
 });
 
 describe('parseGrokCliBilling', () => {
@@ -107,7 +107,6 @@ describe('parseGrokCliPlan', () => {
 
 describe('collectGrokCliUsage', () => {
   it('reads the newest auth.x.ai login and the plan, and sends the access token', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await authFile({
       'https://accounts.x.ai/sign-in': session({ key: 'old-token', expires_at: '2026-01-01T00:00:00Z' }),
       'https://auth.x.ai::client': session(),
@@ -135,7 +134,6 @@ describe('collectGrokCliUsage', () => {
   });
 
   it('hands the caller\'s abort signal to its requests', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await authFile({ 'https://auth.x.ai::client': session() });
     fetchMock.mockRejectedValue(new Error('aborted'));
     const controller = new AbortController();
@@ -150,7 +148,6 @@ describe('collectGrokCliUsage', () => {
   });
 
   it('returns null when grok has no login', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     expect(await collect()).toBeNull();
     await authFile({ 'https://example.test::key': { key: 'nope' } });
     expect(await collect()).toBeNull();
@@ -158,7 +155,6 @@ describe('collectGrokCliUsage', () => {
   });
 
   it('reports an unreadable login without the token', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await writeFile(join(home, 'auth.json'), '{');
     const usage = await collect();
     expect(usage).toMatchObject({ status: 'error', message: 'Could not read the Grok login' });
@@ -166,7 +162,6 @@ describe('collectGrokCliUsage', () => {
   });
 
   it('keeps the usage when the plan lookup fails', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await authFile({ 'https://auth.x.ai::client': session() });
     fetchMock.mockResolvedValueOnce(jsonResponse(billingFixture)).mockRejectedValueOnce(new Error('settings down'));
     const usage = await collect();
@@ -175,7 +170,6 @@ describe('collectGrokCliUsage', () => {
   });
 
   it.each([401, 403])('treats HTTP %i as an expired login', async (status) => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await authFile({ 'https://auth.x.ai::client': session() });
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'unauthorized' }, status));
     const usage = await collect();
@@ -184,14 +178,12 @@ describe('collectGrokCliUsage', () => {
   });
 
   it('reports a Cloudflare challenge as blocked', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await authFile({ 'https://auth.x.ai::client': session() });
     fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 403, headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' } }));
     expect(await collect()).toMatchObject({ status: 'error', message: 'Unavailable (blocked)' });
   });
 
   it('reports another HTTP status, not the token', async () => {
-    home = await mkdtemp(join(tmpdir(), 'aiu-grok-'));
     await authFile({ 'https://auth.x.ai::client': session() });
     fetchMock.mockResolvedValueOnce(jsonResponse({}, 502));
     const usage = await collect();

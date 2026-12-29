@@ -1,6 +1,6 @@
 /** Tolerant helpers for reading unofficial, loosely-typed JSON responses. */
 
-import { RateLimitedError, type LimitKind } from '../types.ts';
+import { AuthExpiredError, BlockedError, RateLimitedError, type LimitKind } from '../types.ts';
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -40,8 +40,29 @@ function retryAfterMs(header: string | null): number | undefined {
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
 }
 
-/** The error for a failed usage request; a rate limit keeps what the provider asked for. */
-export function httpError(message: string, response: Response): Error {
-  if (response.status !== 429) return new Error(message);
-  return new RateLimitedError(message, retryAfterMs(response.headers.get('retry-after')));
+export interface ResponseCheck {
+  /** Starts the messages, e.g. "Claude usage". */
+  what: string;
+  /** Statuses that mean the login no longer works, and what to say then. */
+  expiredOn: number[];
+  expired: string;
+  /** Cloudflare guards the service, so an HTML 4xx page is its challenge or block. A new login would not fix that. */
+  cloudflare?: boolean;
+}
+
+/** An HTML 5xx page is an outage, not a block. */
+const isCloudflareBlock = (response: Response): boolean =>
+  ((response.headers.get('content-type') ?? '').includes('text/html') && response.status < 500) || response.headers.has('cf-mitigated');
+
+/** Throws the error for a failed request, so that every service reports the same failure the same way. */
+export function checkResponse(response: Response, { what, expiredOn, expired, cloudflare }: ResponseCheck): void {
+  if (response.ok) return;
+  const failure = `${what} HTTP ${response.status}`;
+  // A rate limit is one even when Cloudflare sends it as a page: it has to start the pause.
+  if (response.status === 429) throw new RateLimitedError(failure, retryAfterMs(response.headers.get('retry-after')));
+  if (cloudflare && isCloudflareBlock(response)) {
+    throw new BlockedError(`${what} blocked by Cloudflare (HTTP ${response.status})`);
+  }
+  if (expiredOn.includes(response.status)) throw new AuthExpiredError(expired);
+  throw new Error(failure);
 }

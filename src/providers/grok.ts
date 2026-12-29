@@ -1,5 +1,5 @@
-import { AuthExpiredError, BlockedError, severityForPercent, type Limit, type Provider, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, httpError } from './parsing.ts';
+import { AuthExpiredError, severityForPercent, type Limit, type Provider, type UsageSnapshot } from '../types.ts';
+import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, checkResponse } from './parsing.ts';
 
 // grok.com has no official usage API. These are the endpoints the grok.com web app itself calls;
 // paid plans share one weekly pool across Grok products, free accounts keep per-model query quotas.
@@ -157,21 +157,8 @@ export function hasActiveSubscription(json: unknown): boolean {
   return asArray(asRecord(json)?.subscriptions).some((entry) => asString(asRecord(entry)?.status) === ACTIVE_STATUS);
 }
 
-/**
- * grok.com reports its own errors as JSON ({"code":16,...}); an HTML 4xx page comes from Cloudflare
- * (challenge or WAF block), which a new cookie would not fix. An HTML 5xx page is an outage, not a block.
- */
-function checkResponse(response: Response, what: string): void {
-  if (response.ok) return;
-  // A rate limit is one even when Cloudflare sends it as a page: it has to start the pause.
-  if (response.status === 429) throw httpError(`Grok ${what} HTTP 429`, response);
-  const contentType = response.headers.get('content-type') ?? '';
-  if ((contentType.includes('text/html') && response.status < 500) || response.headers.has('cf-mitigated')) {
-    throw new BlockedError(`Grok ${what} blocked by Cloudflare (HTTP ${response.status})`);
-  }
-  if (response.status === 401 || response.status === 403) throw new AuthExpiredError('Grok rejected the cookie');
-  throw httpError(`Grok ${what} HTTP ${response.status}`, response);
-}
+/** grok.com reports its own errors as JSON ({"code":16,...}); an HTML 4xx page comes from Cloudflare. */
+const COOKIE_CHECK = { expiredOn: [401, 403], expired: 'Grok rejected the cookie', cloudflare: true };
 
 function headers(credentials: GrokCredentials, extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -191,7 +178,7 @@ async function fetchCredits(credentials: GrokCredentials, signal: AbortSignal): 
     body: new Uint8Array(5),
     signal,
   });
-  checkResponse(response, 'usage');
+  checkResponse(response, { what: 'Grok usage', ...COOKIE_CHECK });
   const status = response.headers.get('grpc-status');
   if (status && status !== '0') throw grpcStatusError(status);
   const limit = parseGrokCredits(readGrpcWebMessage(new Uint8Array(await response.arrayBuffer())));
@@ -206,7 +193,7 @@ async function fetchRateLimits(credentials: GrokCredentials, signal: AbortSignal
     body: JSON.stringify({ requestKind: 'DEFAULT', modelName: FREE_MODEL }),
     signal,
   });
-  checkResponse(response, 'rate limits');
+  checkResponse(response, { what: 'Grok rate limits', ...COOKIE_CHECK });
   const limit = parseGrokRateLimits(await response.json());
   return limit ? [limit] : [];
 }
@@ -243,7 +230,7 @@ export const grokProvider: Provider<GrokCredentials> = {
 
   async fetchUsage(credentials, signal): Promise<UsageSnapshot> {
     const response = await fetch(SUBSCRIPTIONS_URL, { headers: headers(credentials), signal });
-    checkResponse(response, 'subscriptions');
+    checkResponse(response, { what: 'Grok subscriptions', ...COOKIE_CHECK });
     const limits = hasActiveSubscription(await response.json())
       ? [await fetchCredits(credentials, signal)]
       : await fetchRateLimits(credentials, signal);

@@ -556,6 +556,16 @@ describe('aiu login', () => {
       expect(credentials.size).toBe(0);
     });
 
+    it('asks for --name when another account has the e-mail only as its label', async () => {
+      accounts = [
+        { provider: 'claude', label: 'work', identity: 'me@example.com' },
+        { provider: 'claude', label: 'me@example.com' },
+      ];
+      expect(await main(['login', 'claude'], deps())).toBe(2);
+      expect(stderr).toBe('Several claude accounts use me@example.com (work, me@example.com); pass --name <label>.\n');
+      expect(credentials.size).toBe(0);
+    });
+
     it('asks for --name when the login reports no e-mail', async () => {
       expect(await main(['login', 'claude'], withIdentity(undefined))).toBe(2);
       expect(stderr).toContain('claude did not report the account e-mail; pass --name <label>');

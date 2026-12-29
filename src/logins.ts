@@ -48,9 +48,7 @@ function labelFromIdentity(
 ): { label: string } | { error: string } {
   if (!identity) return { error: `${providerId} did not report the account e-mail` };
   const email = identity.toLowerCase();
-  const known = accounts.filter(
-    (account) => account.provider === providerId && account.identity?.toLowerCase() === email,
-  );
+  const known = matchingAccounts(accounts, providerId, email);
   if (known.length > 1) {
     return { error: `Several ${providerId} accounts use ${identity} (${known.map((account) => account.label).join(', ')})` };
   }

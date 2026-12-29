@@ -64,7 +64,7 @@ function deps(): Partial<CliDeps> {
     saveCredentials: async (id, value) => void credentials.set(id, value),
     deleteCredentials: async (id) => void credentials.delete(id),
     io,
-    out: (text) => (stdout += `${text}\n`),
+    out:(text) => (stdout += `${text}\n`),
     err: (text) => (stderr += `${text}\n`),
     now: () => NOW,
     color: 'none',
@@ -232,7 +232,7 @@ describe('aiu', () => {
 
 describe('aiu: Grok CLI usage', () => {
   const grokUsage = async (): Promise<AccountUsage> => ({
-    account: { provider: 'grok', label: 'ja@pvachek.cz', identity: 'ja@pvachek.cz' },
+    account: { provider: 'grok', label: 'me@example.com', identity: 'me@example.com' },
     status: 'ok',
     plan: 'SuperGrok',
     limits: [
@@ -250,7 +250,7 @@ describe('aiu: Grok CLI usage', () => {
   it('shows the signed-in grok CLI when no account was added with aiu login', async () => {
     expect(await main([], { ...deps(), grokCli: grokUsage })).toBe(0);
     expect(stdout).not.toContain('No accounts yet');
-    expect(stdout).toMatch(/★ Grok +Keep using +ja@pvachek\.cz/);
+    expect(stdout).toMatch(/★ Grok +Keep using +me@example\.com/);
     expect(stdout).toContain(' 20 %');
     expect(stdout).toContain('Grok Build 14 % · Grok Bot 6 %');
   });
@@ -258,7 +258,7 @@ describe('aiu: Grok CLI usage', () => {
   it('includes that account in --json', async () => {
     expect(await main(['--json'], { ...deps(), grokCli: grokUsage })).toBe(0);
     expect(JSON.parse(stdout).accounts[0]).toMatchObject({
-      id: 'grok/ja@pvachek.cz',
+      id: 'grok/me@example.com',
       provider: 'grok',
       active: true,
       plan: 'SuperGrok',
@@ -267,8 +267,8 @@ describe('aiu: Grok CLI usage', () => {
   });
 
   it('keeps an explicit grok login instead of the CLI session with the same label', async () => {
-    accounts = [{ provider: 'grok', label: 'ja@pvachek.cz' }];
-    credentials.set('grok/ja@pvachek.cz', { cookie: 'sso=abc', userAgent: 'test' });
+    accounts = [{ provider: 'grok', label: 'me@example.com' }];
+    credentials.set('grok/me@example.com', { cookie: 'sso=abc', userAgent: 'test' });
     const grok: Provider<unknown> = {
       id: 'grok',
       login: async () => ({ credentials: {} }),
@@ -416,8 +416,8 @@ describe('aiu login', () => {
   });
 
   it('accepts an e-mail address as label', async () => {
-    expect(await main(['login', 'claude', '--name', 'ja+ai@pvachek.cz'], deps())).toBe(0);
-    expect(credentials.has('claude/ja+ai@pvachek.cz')).toBe(true);
+    expect(await main(['login', 'claude', '--name', 'me+ai@example.com'], deps())).toBe(0);
+    expect(credentials.has('claude/me+ai@example.com')).toBe(true);
   });
 
   it('accepts a label of exactly 64 characters', async () => {

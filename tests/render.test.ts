@@ -308,7 +308,7 @@ describe('renderOverview', () => {
 
   it('prints a weekly limit detail, such as how a Grok pool is split across products', () => {
     const allowance = { ...week(20, 96, 'Week'), detail: 'Grok Build 14 % · Grok Bot 6 %' };
-    const output = plain([ok('grok', 'ja@pvachek.cz', [allowance])]);
+    const output = plain([ok('grok', 'me@example.com', [allowance])]);
     expect(output).toContain(' 20 %');
     expect(output).toContain('Grok Build 14 % · Grok Bot 6 %');
   });

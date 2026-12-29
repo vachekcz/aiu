@@ -9,7 +9,7 @@ import { jsonResponse } from '../helpers/http.ts';
 const billingFixture = loadFixture('grok-cli-billing');
 const PERIOD_END = new Date('2026-12-16T13:46:48.882+00:00');
 const TOKEN = 'cli-access-token';
-const EMAIL = 'ja@pvachek.cz';
+const EMAIL = 'me@example.com';
 
 const fetchMock = vi.fn<typeof fetch>();
 let home: string;

@@ -65,6 +65,7 @@ async function tryAcquire(lockFile: string, owner: string): Promise<boolean> {
 /**
  * Cross-process mutex based on an exclusively created lock file in `<configDir>/locks`.
  * Guards token refreshes: refresh tokens rotate, so two concurrent refreshes would log one run out.
+ * Also guards rewriting the accounts list, where the later of two writes would drop the other's change.
  * The file holds "<pid> <random token>"; only the holder whose token is still in the file releases it,
  * so a holder whose lock was taken over as stale cannot delete the new holder's lock.
  */

@@ -51,7 +51,7 @@ describe('accounts store', () => {
   });
 
   it('can change the list while the lock of an account is held', async () => {
-    await withFileLock('claude__work', () => upsertAccount({ provider: 'claude', label: 'work' }), { timeoutMs: 200 });
+    await withFileLock('claude__work', () => upsertAccount({ provider: 'claude', label: 'work' }));
     expect(await listAccounts()).toEqual([{ provider: 'claude', label: 'work' }]);
   });
 });

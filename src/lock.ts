@@ -78,7 +78,9 @@ async function tryAcquire(lockDir: string, holder: string, staleMs: number): Pro
  * Guards token refreshes: refresh tokens rotate, so two concurrent refreshes would log one run out.
  * Also guards rewriting the accounts list, where the later of two writes would drop the other's change.
  * The directory of a held lock has one file, named "<pid>-<random token>" after the holder; without it
- * the lock is free. Everybody removes a holder by that name, so nobody can delete another one's lock.
+ * the lock is free. Everybody removes a holder by that name, so neither a release nor a takeover can
+ * delete the lock of whoever took over meanwhile. A holder older than `staleMs` can still lose its lock
+ * while it runs.
  */
 export async function withFileLock<T>(
   name: string,

@@ -64,8 +64,9 @@ time.
 Plain `aiu` also prints once and exits when input or output is redirected. Run `aiu --help`
 for the command reference.
 
-**Upgrading an existing clone?** Run `git pull` on your main branch. The linked command runs
-directly from the clone. The [post-merge hook](#development) updates dependencies when needed.
+**Upgrading an existing clone?** Quit any open `aiu` first: a running picker keeps using the old
+code. Then run `git pull` on your main branch. The linked command runs directly from the clone. The
+[post-merge hook](#development) updates dependencies when needed.
 Run `eval "$(aiu shell)"` again in any open terminal that has an older shell function.
 
 ## Switch CLI profiles

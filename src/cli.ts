@@ -15,7 +15,7 @@ import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
 import { cancellable, pickAndSwitch, staleWarning, switchCommand, type Logins, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
-import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
+import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, TOOL_OF, updateTool, type ToolDeps, type ToolId } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type LoginResult, type Provider, type ProviderId } from './types.ts';
 
 // Only providers that are implemented.
@@ -140,8 +140,7 @@ const defaultDeps = (): CliDeps => ({
 });
 
 async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = true, reload?: Reload): Promise<UsageState> {
-  const tool = provider === 'chatgpt' ? 'codex' : provider;
-  const versions = includeTools ? inspectTools(deps.tools, { only: tool ? [tool] : undefined }).catch(() => []) : [];
+  const versions = includeTools ? inspectTools(deps.tools, { only: provider ? [TOOL_OF[provider]] : undefined }).catch(() => []) : [];
   const accounts = (await deps.listAccounts()).filter((account) => !provider || account.provider === provider);
   const homes = !provider || provider === 'grok' ? await deps.grokHomes().catch(() => []) : [];
   const withProfile = accounts.filter((account) => account.provider !== 'grok');

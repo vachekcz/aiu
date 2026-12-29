@@ -25,7 +25,8 @@ export const REFRESH_INTERVAL_MS = 60_000;
  */
 export interface Reload {
   signal: AbortSignal;
-  activeIds: ReadonlySet<string>;
+  /** Unset: ask the CLIs again. */
+  activeIds?: ReadonlySet<string>;
   /** Space was pressed: the user wants newer limits than the timer settles for. */
   manual: boolean;
 }
@@ -172,10 +173,20 @@ const pickerData = (state: UsageState, failure?: string): PickerData => ({
   ...(failure ? { failure } : {}),
 });
 
+/** Runs a step on the normal screen that Ctrl+C cancels instead of ending the program. */
+export async function cancellable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  process.once('SIGINT', cancel);
+  try {
+    return await run(controller.signal);
+  } finally {
+    process.off('SIGINT', cancel);
+  }
+}
+
 export async function pickAndSwitch(
-  deps: SwitchDeps, state: UsageState, logins: Logins,
-  /** Without a context it also checks again which profiles are active. */
-  reload: (context?: Reload) => Promise<UsageState>,
+  deps: SwitchDeps, state: UsageState, logins: Logins, reload: (context: Reload) => Promise<UsageState>,
 ): Promise<number> {
   let selectedId: string | undefined;
   let notice: string | undefined;
@@ -205,8 +216,13 @@ export async function pickAndSwitch(
         const added = await logins.add(choice.provider);
         selectedId = added.id;
         notice = added.notice;
-        // The CLI may already be signed in to the new account, so the active marks are checked too.
-        adopt(await reload());
+        deps.err('Loading limits…');
+        await cancellable(async (signal) => {
+          // The CLI may already be signed in to the new account, so the active marks are checked too.
+          const fresh = await reload({ signal, manual: false });
+          // Ctrl+C stops that check as well. Keep the marks and let the picker load the limits at once.
+          adopt(signal.aborted ? { ...fresh, activeIds: state.activeIds, checkedAt: new Date(0) } : fresh);
+        });
         continue;
       }
       const result = await selectAccount(deps, state, choice, 'picker', logins.reauthorize);

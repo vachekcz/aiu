@@ -1089,7 +1089,7 @@ describe('aiu switch', () => {
       answers = ['Bad Name', 'other', ' Team '];
       const { context } = await add('claude');
       expect(questions).toHaveLength(3);
-      expect(printed.join('\n')).toMatch(/Invalid label.*claude\/other already exists/s);
+      expect(printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists/s);
       expect(credentials.get('claude/main')).toEqual({ token: 'main' });
       expect(credentials.get('claude/other')).toEqual({ token: 'other' });
       expect(credentials.get('claude/team')).toEqual({ token: 'new' });
@@ -1099,11 +1099,48 @@ describe('aiu switch', () => {
     it('does not replace the login of a different subscription with the same e-mail', async () => {
       signInAs('pro@example.com', 'chatgpt');
       options.providers!.chatgpt!.sameSubscription = () => false;
-      answers = ['', 'team'];
+      answers = ['pro', 'team'];
       const { context } = await add('chatgpt');
-      expect(printed.join('\n')).toContain('chatgpt/pro is a different subscription');
+      expect(printed.join('\n').match(/chatgpt\/pro is a different subscription/g)).toHaveLength(2);
+      expect(printed.join('\n')).not.toContain('switch accounts in the browser');
+      expect(questions.join('\n')).not.toContain('Press Enter');
       expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });
       expect(context.selectedId).toBe('chatgpt/team');
+    });
+
+    it('says what is wrong with the stored login it cannot compare the new one with', async () => {
+      signInAs('pro@example.com', 'chatgpt');
+      options.providers!.chatgpt!.sameSubscription = () => true;
+      options.loadCredentials = async (id) => {
+        if (id === 'chatgpt/pro') throw new Error('Stored login for chatgpt/pro is corrupted');
+        return credentials.get(id) ?? null;
+      };
+      const { context } = await add('chatgpt');
+      untouched();
+      expect(context.notice).toBe('Stored login for chatgpt/pro is corrupted');
+    });
+
+    it('returns with the saved account when Ctrl+C stops loading its limits', async () => {
+      signInAs('new@example.com');
+      const provider = options.providers!.claude!;
+      const working = provider.fetchUsage;
+      provider.fetchUsage = async (value, signal) => {
+        if ((value as { token: string }).token !== 'new') return working(value, signal);
+        // The terminal sends Ctrl+C to a running claude auth status as well.
+        options.profiles!.email = async () => null;
+        process.emit('SIGINT', 'SIGINT');
+        signal.throwIfAborted();
+        throw new Error('Not aborted');
+      };
+      const { ids, active, context } = await add('claude');
+      expect(stderr).toContain('Loading limits');
+      expect(credentials.get('claude/new@example.com')).toEqual({ token: 'new' });
+      expect(ids).toContain('claude/new@example.com');
+      expect(active).toEqual(new Set(['claude/main']));
+      expect(context).toMatchObject({ selectedId: 'claude/new@example.com', notice: '✓ Added claude/new@example.com.' });
+      // The open picker loads them right away instead of in a minute.
+      expect(context.live!.checkedAt.getTime() + context.live!.intervalMs).toBeLessThanOrEqual(NOW.getTime());
+      expect(process.listenerCount('SIGINT')).toBe(0);
     });
 
     it('has no default when several accounts use the e-mail', async () => {
@@ -1200,7 +1237,7 @@ describe('aiu switch', () => {
       expect(await main(argv, options)).toBe(0);
       expect(pick.mock.calls[0]![0]).toEqual([]);
       expect(pick.mock.calls[1]![0]).toMatchObject([{ account: { label: 'new@example.com' }, status: 'ok' }]);
-      expect(stdout + stderr).toBe('');
+      expect(stdout + stderr).toBe('Loading limits…\n');
     });
 
     it('still prints how to add the first account outside the picker', async () => {
@@ -1216,7 +1253,7 @@ describe('aiu switch', () => {
   });
 
   describe('live refresh', () => {
-    const LATER =new Date(NOW.getTime() + 60_000);
+    const LATER = new Date(NOW.getTime() + 60_000);
     let clock: Date;
     const percents = (rows: AccountUsage[]) => rows.map((row) => (row.status === 'ok' ? row.limits[0]!.percent : row.message));
     const reports = (percent: number) => {

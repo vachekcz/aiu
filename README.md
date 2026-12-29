@@ -140,11 +140,14 @@ To add several accounts of the same service, switch the account in the browser
 Press **A** in the picker and choose the service with **1**, **2** or **3**; Esc goes back to the table.
 With `aiu switch claude` there is only one service, so its login starts at once. The login is the same
 as `aiu login` without `--name`. When it is done, the picker comes back with the cursor on the new
-account. Ctrl+C returns to the picker without adding anything.
+account. Ctrl+C during the login returns to the picker without adding anything. Once `Loading limits…`
+appears, the login is saved, so Ctrl+C only skips the wait.
 
 If you sign in to an account that is already added, `aiu` asks first: press Enter to renew its login,
-or type a label to keep both. It does not renew an account whose ChatGPT subscription differs. For
-Grok, which does not report the e-mail, it asks for the label before the cookie.
+or type a label to keep both. Accounts of one service that share an e-mail show their limits, but `aiu`
+cannot switch to any of them or renew them with **R**. When ChatGPT reports a different subscription
+for the same e-mail, `aiu` does not offer to renew the account and asks for a new label. For Grok, which
+does not report the e-mail, it asks for the label before the cookie.
 
 ### Renew an expired login
 

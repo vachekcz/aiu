@@ -14,7 +14,7 @@ import { fileUsageCache, type UsageCache } from './usageCache.ts';
 import { applyHome, quoteProfilePath, SHELL_INIT } from './shell.ts';
 import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts';
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
-import { pickAndSwitch, staleWarning, switchCommand, type Logins, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
+import { cancellable, pickAndSwitch, staleWarning, switchCommand, type Logins, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, updateTool, type ToolDeps, type ToolId } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type AccountUsage, type LoginIO, type LoginResult, type Provider, type ProviderId } from './types.ts';
 
@@ -174,8 +174,8 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
         };
       }
     })),
-    reload
-      ? new Set(withProfile.map(accountId).filter((id) => reload.activeIds.has(id)))
+    reload?.activeIds
+      ? new Set(withProfile.map(accountId).filter((id) => reload.activeIds?.has(id)))
       : activeAccounts(withProfile, deps.profiles),
     versions,
   ]);
@@ -319,19 +319,8 @@ async function login(deps: CliDeps, providerName: string | undefined, name: stri
   return 0;
 }
 
-/** Runs a login that Ctrl+C cancels instead of ending the program. */
-async function cancellable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  process.once('SIGINT', cancel);
-  try {
-    return await run(controller.signal);
-  } finally {
-    process.off('SIGINT', cancel);
-  }
-}
-
 const LABEL_QUESTION = 'Label for this account, e.g. its e-mail: ';
+const SHARED_EMAIL = 'aiu shows the limits of accounts that share an e-mail, but cannot switch to them.';
 
 /** Asks until the label is valid and free to use. An empty answer takes the fallback. */
 async function askLabel(
@@ -371,8 +360,15 @@ async function labelForLogin(
   const [first] = known;
   if (first && known.length === 1) {
     const id = accountId(first);
+    const problem = await conflict(first.label);
+    if (problem) {
+      io.print(`You signed in as ${email}. ${problem}`);
+      io.print(SHARED_EMAIL);
+      return askLabel(io, LABEL_QUESTION, conflict);
+    }
     io.print(`You signed in as ${email}, which is already added as ${id}.`);
     io.print('To add a different account, press Ctrl+C and switch accounts in the browser first.');
+    io.print(SHARED_EMAIL);
     return askLabel(io, `Press Enter to renew ${id}, or type a label to add this login as another account: `, conflict, first.label);
   }
   if (first) {
@@ -388,25 +384,32 @@ async function addAccount(deps: CliDeps, providerId: ProviderId): Promise<{ id: 
   const provider = deps.providers[providerId];
   if (!provider) throw new Error(`Unknown provider: ${providerId}`);
   return cancellable(async (signal) => {
-    const io: LoginIO = { ...deps.io, signal };
+    const failure = () => new Error('Login failed or cancelled. No account added.');
+    /** A step the user can fail or cancel. The provider's reason stays out of the notice, as in `reauthorize`. */
+    const attempt = async <T>(step: Promise<T>): Promise<T> => {
+      const done = await step.then((value) => ({ value }), () => null);
+      if (!done || signal.aborted) throw failure();
+      return done.value;
+    };
+    const terminal: LoginIO = { ...deps.io, signal };
+    const io: LoginIO = { ...terminal, prompt: (question, options) => attempt(terminal.prompt(question, options)) };
     const signIn = async () => {
       io.print(`Add a ${PROVIDER_NAMES[providerId]} account. Press Ctrl+C to cancel.`);
       if (provider.reportsIdentity) {
-        const result = await provider.login(io);
-        signal.throwIfAborted();
+        const result = await attempt(provider.login(terminal));
         return { result, label: await labelForLogin(deps, io, provider, result) };
       }
       if (providerId === 'grok') {
         io.print('The Grok CLI account shows up by itself after grok login. This adds a grok.com session.');
       }
       const label = await askLabel(io, LABEL_QUESTION, (candidate) => labelConflict(deps, provider, candidate));
-      return { label, result: await provider.login(io) };
+      return { label, result: await attempt(provider.login(terminal)) };
     };
-    const signedIn = await signIn().catch(() => null);
-    if (!signedIn || signal.aborted) throw new Error('Login failed or cancelled. No account added.');
-    const account: Account = { provider: providerId, label: signedIn.label };
+    const { label, result } = await signIn();
+    if (signal.aborted) throw failure();
+    const account: Account = { provider: providerId, label };
     const id = accountId(account);
-    const isNew = await saveLogin(deps, account, signedIn.result);
+    const isNew = await saveLogin(deps, account, result);
     return { id, notice: isNew ? `✓ Added ${id}.` : `✓ Renewed the login of ${id}.` };
   });
 }

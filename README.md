@@ -320,7 +320,7 @@ CI also runs `pnpm audit --prod`. The pre-push hook does not, because the audit 
 
 `pnpm install --frozen-lockfile` wires two Git hooks (`HOOK_SKIP=1` skips either):
 
-- pre-push runs the typecheck and tests before a push that changes code. CI runs the same checks on
-  every PR that changes code.
+- pre-push checks the doc links on every push, and runs the typecheck and tests when the push changes
+  code. CI does the same on every PR.
 - post-merge runs `pnpm install --frozen-lockfile` after a `git pull` that changes `pnpm-lock.yaml`,
-  so the linked `aiu` keeps working after an update.
+  so the typecheck and tests use the current packages. `aiu` itself runs without any.

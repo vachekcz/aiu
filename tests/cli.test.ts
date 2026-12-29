@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
 import { pickAccount, type PickerData } from '../src/picker.ts';
+import { tempDir } from './helpers/tempDir.ts';
 import { terminal } from './helpers/terminal.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
 import { fileUsageCache } from '../src/usageCache.ts';
@@ -82,8 +82,7 @@ function deps(): Partial<CliDeps> {
 }
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-cli-'));
-  process.env.AI_USAGE_CONFIG_DIR = dir;
+  dir = await tempDir({ config: true });
   accounts = [];
   credentials = new Map();
   stdout = '';
@@ -93,10 +92,6 @@ beforeEach(async () => {
   latest = {};
   toolUpdates = {};
   toolCommands = [];
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 describe('aiu', () => {

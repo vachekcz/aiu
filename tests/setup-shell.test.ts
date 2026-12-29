@@ -1,19 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { confirm, offerShellSetup } from '../scripts/setup-shell.ts';
+import { tempDir } from './helpers/tempDir.ts';
 
 let home: string;
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'aiu-setup-'));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
+  home = await tempDir();
 });
 
 function setup(env: NodeJS.ProcessEnv = {}) {

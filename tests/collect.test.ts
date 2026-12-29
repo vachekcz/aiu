@@ -1,10 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { collectUsage, type CollectDeps } from '../src/collect.ts';
 import { withFileLock } from '../src/lock.ts';
 import { AuthExpiredError, BlockedError, type Account, type Provider } from '../src/types.ts';
+import { tempDir } from './helpers/tempDir.ts';
 
 interface FakeCredentials {
   token: string;
@@ -54,7 +52,6 @@ function fakeProvider(options: {
   return provider;
 }
 
-let dir: string;
 let store: Map<string, unknown>;
 let saves: string[];
 
@@ -75,14 +72,9 @@ function deps(providers: CollectDeps['providers'], overrides: Partial<CollectDep
 }
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'aiu-collect-'));
-  process.env.AI_USAGE_CONFIG_DIR = dir;
+  await tempDir({ config: true });
   store = new Map();
   saves = [];
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 describe('collectUsage', () => {

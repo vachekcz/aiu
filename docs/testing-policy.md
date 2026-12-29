@@ -40,7 +40,7 @@ A required level has a gate in CI. A check that runs only on a laptop does not c
 ## Where a new test goes
 
 - **Unit.** Parsing, the burn order, rendering, CLI arguments, OAuth PKCE, Keychain argument shapes. A provider change gets a fixture in `tests/fixtures/` and a parser test. No live HTTP.
-- **Keychain.** `tests/store/keychain.test.ts` talks to the real `security` tool. That is why the unit job runs on macOS. It is still a unit test, not a separate layer.
+- **Keychain.** `tests/store/keychain.test.ts` talks to the real `security` tool. That is why the unit job runs on macOS. It is still a unit test, not a separate layer. Each run uses its own item names, so runs in several worktrees do not clash. A run killed midway leaves its test items behind. With no other test run in progress, remove them with `while security delete-generic-password -s ai-usage-test >/dev/null 2>&1; do :; done`.
 - **README images.** `tests/readme-examples.test.ts` checks the committed SVGs. Redraw them with `pnpm run docs:examples` in the same change.
 
 ## When E2E is required

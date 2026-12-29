@@ -97,6 +97,14 @@ describe('a successful request without a usable answer', () => {
     expect(await failure(requests['Grok usage'], htmlPage(200))).toBe('Error: Unexpected Grok rate limits response');
   });
 
+  it.each([
+    ['a connection lost half way', cutOffBody, 'Error: Unexpected Grok usage response'],
+    ['a timeout', timedOutBody, 'TimeoutError: Too slow'],
+  ])('reports %s while reading the usage of a paid grok.com account', async (_problem, response, expected) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ subscriptions: [{ status: 'SUBSCRIPTION_STATUS_ACTIVE' }] }));
+    expect(await failure(requests['Grok usage'], response())).toBe(expected);
+  });
+
   it.each<[keyof typeof requests, string]>([
     ['Claude refresh', 'Error: Unexpected Claude token response'],
     ['ChatGPT refresh', 'Error: Unexpected ChatGPT token response'],

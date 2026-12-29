@@ -71,14 +71,17 @@ export const isTimeout = (error: unknown): boolean =>
   error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 
 /**
- * The JSON body, whatever its shape. The error for a body that is cut off or not JSON names the request
- * only: the parser's own message quotes the body, which may hold tokens.
+ * Reads a response body. The error for one that is cut off or malformed names the request only: the JSON
+ * parser's own message quotes the body, which may hold tokens.
  */
-export async function readJson(response: Response, what: string): Promise<unknown> {
+export async function readBody<T>(what: string, read: () => Promise<T>): Promise<T> {
   try {
-    return await response.json();
+    return await read();
   } catch (error) {
     if (isTimeout(error)) throw error;
     throw new Error(`Unexpected ${what} response`);
   }
 }
+
+/** The JSON body, whatever its shape. */
+export const readJson = (response: Response, what: string): Promise<unknown> => readBody(what, () => response.json());

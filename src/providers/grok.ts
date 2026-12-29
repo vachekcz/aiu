@@ -1,5 +1,5 @@
 import { AuthExpiredError, severityForPercent, type Limit, type Provider, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, checkResponse, readJson } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, checkResponse, readBody, readJson } from './parsing.ts';
 
 // grok.com has no official usage API. These are the endpoints the grok.com web app itself calls;
 // paid plans share one weekly pool across Grok products, free accounts keep per-model query quotas.
@@ -181,7 +181,8 @@ async function fetchCredits(credentials: GrokCredentials, signal: AbortSignal): 
   checkResponse(response, { what: 'Grok usage', ...COOKIE_CHECK });
   const status = response.headers.get('grpc-status');
   if (status && status !== '0') throw grpcStatusError(status);
-  const limit = parseGrokCredits(readGrpcWebMessage(new Uint8Array(await response.arrayBuffer())));
+  const body = await readBody('Grok usage', () => response.arrayBuffer());
+  const limit = parseGrokCredits(readGrpcWebMessage(new Uint8Array(body)));
   if (!limit) throw new Error('Unexpected Grok usage response');
   return limit;
 }

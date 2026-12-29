@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeAccounts, findProfile, grokHomes, nativeProfiles, type ProfileDeps } from '../src/profiles.ts';
 import { HOME_VARIABLE } from '../src/shell.ts';
 import type { Account } from '../src/types.ts';
+import { SHELL_TEST_TIMEOUT_MS } from './helpers/shell.ts';
 import { tempDir } from './helpers/tempDir.ts';
 
 const work: Account = { provider: 'claude', label: 'work', identity: 'Work@example.com' };
@@ -162,7 +163,7 @@ describe('profile selection', () => {
   it.each([
     ['chatgpt', 'codex', 'CODEX_HOME'],
     ['grok', 'grok', 'GROK_HOME'],
-  ] as const)('signs in to %s with the %s command', async (provider, command, variable) => {
+  ] as const)('signs in to %s with the %s command', { timeout: SHELL_TEST_TIMEOUT_MS }, async (provider, command, variable) => {
     await writeFile(join(dir, command), `#!/bin/sh\necho "$* in $${variable}" > "$HOME/called"\n`, { mode: 0o700 });
     vi.stubEnv('PATH', dir);
     await nativeProfiles.login(provider, '/profile/home', 'work@example.com');

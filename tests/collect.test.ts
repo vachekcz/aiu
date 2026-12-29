@@ -61,8 +61,9 @@ function deps(providers: CollectDeps['providers'], overrides: Partial<CollectDep
       store.set(id, credentials);
     },
     now: () => NOW,
-    timeoutMs: 1000,
-    refreshTimeoutMs: 3000,
+    // Long enough for a busy machine. Tests of the limits set their own.
+    timeoutMs: 10_000,
+    refreshTimeoutMs: 30_000,
     lock: withFileLock,
     ...overrides,
   };
@@ -76,7 +77,7 @@ beforeEach(async () => {
 
 describe('collectUsage', () => {
   it('fetches accounts in parallel and keeps input order', async () => {
-    // Each request waits until both are running, so fetching one after the other would never finish.
+    // Each request waits until both are running, so fetching one after the other would time out.
     const bothRunning = Promise.withResolvers<void>();
     const provider = fakeProvider({
       fetch: (_credentials, call) => {

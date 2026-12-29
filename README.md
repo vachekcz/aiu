@@ -23,14 +23,15 @@ If pnpm reports that its global bin directory is not in `PATH`, run `pnpm setup`
 command it prints (or open a new terminal and `cd` back into the clone), then run
 `pnpm add --global .` again.
 
-Sign in to the services you use. For Grok, `aiu` automatically includes a signed-in Grok CLI.
+Open `aiu` and press **A** to sign in to the services you use. For Grok, `aiu` automatically
+includes a signed-in Grok CLI.
 
 ```bash
-aiu login claude           # Sign in online and paste the code
-aiu login chatgpt          # The browser returns to aiu automatically
 eval "$(aiu shell)"        # Enable switching in this zsh or bash terminal
 aiu                        # Open the interactive overview
 ```
+
+`aiu login claude` and `aiu login chatgpt` add an account without opening the overview.
 
 To enable switching in future terminals too, run `pnpm run setup:shell` from the clone. It shows
 the file and the line it would append, and changes nothing unless you answer **y**.
@@ -40,6 +41,7 @@ the file and the line it would append, and changes nothing unless you answer **y
 | ↑ / ↓ | Move between accounts, including expired logins. |
 | Enter | Switch to the selected CLI profile. Renew an expired usage login first when supported. |
 | R | Renew the selected usage login and update its limits without switching profiles. |
+| A | [Add an account](#add-an-account). |
 | Space | Load the limits again now. Ignored for two seconds after a load. |
 | Q / Esc / Ctrl+C | Leave the picker without switching. |
 
@@ -48,7 +50,7 @@ next load is due: `Updated 24s ago · refresh in 36s`. When a load fails for an 
 keeps its last limits and the border reads `Refresh failed · data 3m 12s old · retry in 48s`; an
 expired login replaces the row, as it does at start. A load reads the usage endpoints and sends
 nothing to a model. The Claude and Codex active marks and the tool versions are checked once,
-when `aiu` starts.
+when `aiu` starts; adding an account checks the active marks again.
 
 Running `aiu` several times does not multiply the requests. Loaded limits are kept in
 `~/.config/ai-usage/cache` and every run uses them for up to 55 seconds; Space asks for limits at
@@ -131,7 +133,21 @@ remove the old entry (`aiu remove claude/me@example.com`). The grok.com cookie l
 the e-mail, so `aiu login grok` always needs `--name`.
 
 To add several accounts of the same service, switch the account in the browser
-(or use a private window) before each `aiu login`.
+(or use a private window) before each login.
+
+### Add an account
+
+Press **A** in the picker and choose the service with **1**, **2** or **3**; Esc goes back to the table.
+With `aiu switch claude` there is only one service, so its login starts at once. The login is the same
+as `aiu login` without `--name`. When it is done, the picker comes back with the cursor on the new
+account. Ctrl+C during the login returns to the picker without adding anything. Once `Loading limits…`
+appears, the login is saved, so Ctrl+C only skips the wait.
+
+If you sign in to an account that is already added, `aiu` asks first: press Enter to renew its login,
+or type a label to keep both. Accounts of one service that share an e-mail show their limits, but `aiu`
+cannot switch to any of them or renew them with **R**. When ChatGPT reports a different subscription
+for the same e-mail, `aiu` does not offer to renew the account and asks for a new label. For Grok, which
+does not report the e-mail, it asks for the label before the cookie.
 
 ### Renew an expired login
 

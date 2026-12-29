@@ -248,7 +248,7 @@ export async function renderExample({ usages, activeIds, tools, interactive }: E
     checkedAt: loadedAt,
     load: async () => { throw new Error('The example never reloads'); },
   };
-  const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools, live });
+  const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools, live, addable: ['claude', 'chatgpt', 'grok'] });
   tty.input.end('q');
   await picking;
   // Keep the colours, dropping the screen, cursor and line-clearing commands.

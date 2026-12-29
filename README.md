@@ -49,8 +49,8 @@ The picker loads the limits again every minute. Its top border shows how old the
 next load is due: `Updated 24s ago · refresh in 36s`. When a load fails for an account, that account
 keeps its last limits and the border reads `Refresh failed · data 3m 12s old · retry in 48s`; an
 expired login replaces the row, as it does at start. A load reads the usage endpoints and sends
-nothing to a model. The Claude and Codex active marks and the tool versions are checked once,
-when `aiu` starts; adding an account checks the active marks again.
+nothing to a model. The Claude and Codex active marks, the end of the CLI login and the tool
+versions are checked once, when `aiu` starts; adding an account checks all but the versions again.
 
 Running `aiu` several times does not multiply the requests. Loaded limits are kept in
 `~/.config/ai-usage/cache` and every run uses them for up to 55 seconds; Space asks for limits at
@@ -245,7 +245,7 @@ login commands too long for the frame appear below it so you can copy the entire
 - **The end of a Claude login** appears in its last week, for example `CLI login ends within 3d 2h`. That is the
   latest expected date and the login can end a few days earlier, so renew it once the note appears. The CLI
   login belongs to Claude Code, which does not extend it when you use it. Its end is shown for the active account
-  only; renew it with `claude auth login`. The usage login is the one `aiu` reads the limits with; renew it with
+  only; renew it with `claude auth login` and reopen `aiu`. The usage login is the one `aiu` reads the limits with; renew it with
   **R**. The note is missing when the date is not known.
 
 Terminals that report `COLORTERM=truecolor` or `24bit` use the colours shown here.

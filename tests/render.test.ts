@@ -527,8 +527,8 @@ describe('the end of a login', () => {
   it.each([
     [7 * DAY, 'usage login ends within 7d 0h'],
     [5, 'usage login ends within 5h 0m'],
-    [0, 'usage login has ended'],
-    [-5, 'usage login has ended'],
+    [0, 'usage login may have ended'],
+    [-5, 'usage login may have ended'],
   ])('is noted in its last week (%i hours before)', (hours, note) => {
     expect(print(row(hours))).toContain(note);
   });

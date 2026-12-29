@@ -309,7 +309,7 @@ const LOGIN_NOTICE_MS = 7 * DAY_MS;
 function loginNotes(usage: AccountUsage, cliLoginEndsAt: Date | undefined, now: Date): Cell[] {
   const note = (name: string, endsAt: Date | undefined): Cell[] => {
     if (!endsAt || endsAt.getTime() - now.getTime() > LOGIN_NOTICE_MS) return [];
-    return [[segment(endsAt <= now ? `${name} has ended` : `${name} ends within ${formatCountdown(endsAt, now)}`, 'yellow')]];
+    return [[segment(endsAt <= now ? `${name} may have ended` : `${name} ends within ${formatCountdown(endsAt, now)}`, 'yellow')]];
   };
   return [...note('usage login', usage.status === 'ok' ? usage.loginEndsAt : undefined), ...note('CLI login', cliLoginEndsAt)];
 }

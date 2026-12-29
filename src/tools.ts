@@ -3,10 +3,27 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { configDir } from './store/configDir.ts';
 import { writeJsonFile } from './store/jsonFile.ts';
+import type { ProviderId } from './types.ts';
 
-/** The CLI tools that belong to the subscriptions, in display order. */
-export const TOOL_IDS = ['claude', 'codex', 'grok'] as const;
-export type ToolId = (typeof TOOL_IDS)[number];
+/**
+ * The CLI tool of each service, in display order. The tool's name is also its command and, after a dot,
+ * its default directory in the user's home.
+ */
+export const TOOL_OF = { claude: 'claude', chatgpt: 'codex', grok: 'grok' } as const satisfies Record<ProviderId, string>;
+export type ToolId = (typeof TOOL_OF)[ProviderId];
+export const TOOL_IDS: readonly ToolId[] = Object.values(TOOL_OF);
+
+const PROVIDER_OF = Object.fromEntries(Object.entries(TOOL_OF).map(([provider, tool]) => [tool, provider])) as Record<ToolId, ProviderId>;
+
+/** Accepts the name of a tool or of its service. */
+export const resolveToolId = (name: string): ToolId | undefined =>
+  TOOL_IDS.find((id) => id === name || PROVIDER_OF[id] === name);
+
+/** Like `resolveToolId`, but answers with the service. */
+export const resolveProviderId = (name: string): ProviderId | undefined => {
+  const tool = resolveToolId(name);
+  return tool && PROVIDER_OF[tool];
+};
 
 export interface ToolStatus {
   id: ToolId;
@@ -49,12 +66,6 @@ const LATEST_SOURCES: Record<ToolId, LatestSource> = {
   codex: { npmPackage: '@openai/codex' },
   grok: { command: ['update', '--check', '--json'], field: 'latestVersion' },
 };
-
-// The service is called chatgpt in `aiu login`; its tool is codex.
-const ALIASES = new Map<string, ToolId>([['chatgpt', 'codex']]);
-
-export const resolveToolId = (name: string): ToolId | undefined =>
-  (TOOL_IDS as readonly string[]).includes(name) ? (name as ToolId) : ALIASES.get(name);
 
 const runCommand: ToolDeps['run'] = (command, args, timeoutMs) =>
   new Promise((resolve) => {

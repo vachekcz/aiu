@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { inspectTools, isNewer, resolveToolId, updateTool, UPDATE_TIMEOUT_MS, type CommandResult, type ToolDeps } from '../src/tools.ts';
+import { inspectTools, isNewer, resolveProviderId, resolveToolId, updateTool, UPDATE_TIMEOUT_MS, type CommandResult, type ToolDeps } from '../src/tools.ts';
 import { tempDir } from './helpers/tempDir.ts';
 import { fakeToolDeps, NOT_RUN, ok } from './helpers/tools.ts';
 
@@ -55,6 +55,19 @@ describe('resolveToolId', () => {
     expect(resolveToolId('chatgpt')).toBe('codex');
     expect(resolveToolId('gemini')).toBeUndefined();
     expect(resolveToolId('toString')).toBeUndefined();
+  });
+});
+
+describe('resolveProviderId', () => {
+  it.each([
+    ['claude', 'claude'],
+    ['codex', 'chatgpt'],
+    ['chatgpt', 'chatgpt'],
+    ['grok', 'grok'],
+    ['gemini', undefined],
+    ['toString', undefined],
+  ])('turns %s into %s', (name, provider) => {
+    expect(resolveProviderId(name)).toBe(provider);
   });
 });
 

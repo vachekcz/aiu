@@ -9,6 +9,7 @@ import { grokEmail } from './providers/grokCli.ts';
 import { asRecord, asString } from './providers/parsing.ts';
 import { HOME_VARIABLE } from './shell.ts';
 import { configDir } from './store/configDir.ts';
+import { TOOL_OF } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type ProviderId } from './types.ts';
 
 const defaultGrokHome = () => join(homedir(), '.grok');
@@ -44,7 +45,7 @@ async function profileEmail(provider: ProviderId, home?: string): Promise<string
 }
 
 async function nativeLogin(provider: ProviderId, home: string, email: string): Promise<void> {
-  const command = provider === 'chatgpt' ? 'codex' : provider;
+  const command = TOOL_OF[provider];
   const args = provider === 'claude' ? ['auth', 'login', '--claudeai', '--email', email] : ['login'];
   // Ctrl+C reaches both foreground processes. Let the CLI clean up before reopening the picker.
   let cancelled = false;
@@ -123,7 +124,7 @@ async function claudeHomes(email: string): Promise<string[]> {
 
 /** A missing identity does not mean the active profile is safe to overwrite. */
 async function prepareLoginHome(provider: ProviderId, home: string): Promise<void> {
-  const active = currentHome(provider) ?? join(homedir(), provider === 'chatgpt' ? '.codex' : `.${provider}`);
+  const active = currentHome(provider) ?? join(homedir(), `.${TOOL_OF[provider]}`);
   const inUse = 'Sign in again in the current CLI profile before switching.';
   if (home === resolve(active)) throw new Error(inUse);
 

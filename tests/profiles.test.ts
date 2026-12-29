@@ -1,7 +1,7 @@
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeAccounts, findProfile, grokHomes, nativeProfiles, type ProfileDeps } from '../src/profiles.ts';
+import { activeAccounts, claudeStatusEmail, findProfile, grokHomes, nativeProfiles, type ProfileDeps } from '../src/profiles.ts';
 import { HOME_VARIABLE } from '../src/shell.ts';
 import type { Account } from '../src/types.ts';
 import { SHELL_TEST_TIMEOUT_MS } from './helpers/shell.ts';
@@ -42,6 +42,28 @@ describe('active CLI identities', () => {
     expect(await activeAccounts(accounts, profiles)).toEqual(new Set());
     await expect(findProfile(work, accounts, profiles, true, vi.fn())).rejects.toThrow('share that e-mail');
     expect(profiles.login).not.toHaveBeenCalled();
+  });
+});
+
+describe('claude auth status', () => {
+  const now = new Date('2026-11-18T22:00:00Z');
+  const status = (fields: Record<string, unknown> = {}) =>
+    JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'work@example.com', ...fields });
+
+  it.each([
+    ['a login that still runs', { loginExpiresAt: '2026-11-18T22:00:01Z' }],
+    ['a version that does not report the end', {}],
+    ['an end it cannot read', { loginExpiresAt: 'soon' }],
+  ])('accepts %s', (_name, fields) => {
+    expect(claudeStatusEmail(status(fields), now)).toBe('work@example.com');
+  });
+
+  it.each([
+    ['a login that has ended, although Claude Code still reports it', { loginExpiresAt: '2026-11-18T22:00:00Z' }],
+    ['a signed-out profile', { loggedIn: false }],
+    ['an API key', { authMethod: 'api_key' }],
+  ])('counts %s as signed out', (_name, fields) => {
+    expect(claudeStatusEmail(status(fields), now)).toBeNull();
   });
 });
 

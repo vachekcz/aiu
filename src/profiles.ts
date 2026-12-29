@@ -30,6 +30,17 @@ function profileEnv(provider: ProviderId, home?: string): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * The e-mail in the output of `claude auth status --json`. Claude Code keeps reporting a login as signed in
+ * after it has ended, so the end date decides.
+ */
+export function claudeStatusEmail(stdout: string, now: Date): string | null {
+  const status = asRecord(JSON.parse(stdout));
+  if (status?.loggedIn !== true || status.authMethod !== 'claude.ai') return null;
+  const ended = Date.parse(asString(status.loginExpiresAt) ?? '') <= now.getTime();
+  return ended ? null : asString(status.email);
+}
+
 /** Only the tool itself handles its credentials. A failed status check leaves the active marker blank. */
 async function profileEmail(provider: ProviderId, home?: string): Promise<string | null> {
   const env = profileEnv(provider, home);
@@ -37,8 +48,7 @@ async function profileEmail(provider: ProviderId, home?: string): Promise<string
   if (provider === 'grok') return grokEmail(home || defaultGrokHome());
   try {
     const { stdout } = await promisify(execFile)('claude', ['auth', 'status', '--json'], { env, timeout: 3000 });
-    const status = asRecord(JSON.parse(stdout));
-    return status?.loggedIn === true && status.authMethod === 'claude.ai' ? asString(status.email) : null;
+    return claudeStatusEmail(stdout, new Date());
   } catch {
     return null;
   }

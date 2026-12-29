@@ -150,6 +150,25 @@ describe('profile selection', () => {
     expect(profiles.login).not.toHaveBeenCalled();
   });
 
+  it.each([['chatgpt', '.codex'], ['grok', '.grok']] as const)('never signs in to %s over its default directory %s', async (provider, directory) => {
+    const account: Account = { ...work, provider };
+    const home = join(dir, 'profiles', provider, 'work');
+    await mkdir(home, { recursive: true });
+    await symlink(home, join(dir, directory));
+    await expect(findProfile(account, [account], profiles, true, vi.fn())).rejects.toThrow('current CLI profile');
+    expect(profiles.login).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['chatgpt', 'codex', 'CODEX_HOME'],
+    ['grok', 'grok', 'GROK_HOME'],
+  ] as const)('signs in to %s with the %s command', async (provider, command, variable) => {
+    await writeFile(join(dir, command), `#!/bin/sh\necho "$* in $${variable}" > "$HOME/called"\n`, { mode: 0o700 });
+    vi.stubEnv('PATH', dir);
+    await nativeProfiles.login(provider, '/profile/home', 'work@example.com');
+    expect(await readFile(join(dir, 'called'), 'utf8')).toBe('login in /profile/home\n');
+  });
+
   it('rejects a wrong native login without returning a directory', async () => {
     profiles.email = async () => 'other@example.com';
     await expect(findProfile(work, [work], profiles, true, vi.fn())).rejects.toThrow('unchanged');

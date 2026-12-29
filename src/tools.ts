@@ -5,7 +5,10 @@ import { configDir } from './store/configDir.ts';
 import { writeJsonFile } from './store/jsonFile.ts';
 import type { ProviderId } from './types.ts';
 
-/** The CLI tool of each service, in display order. The tool's name is also its command. */
+/**
+ * The CLI tool of each service, in display order. The tool's name is also its command and, after a dot,
+ * its default directory in the user's home.
+ */
 export const TOOL_OF = { claude: 'claude', chatgpt: 'codex', grok: 'grok' } as const satisfies Record<ProviderId, string>;
 export type ToolId = (typeof TOOL_OF)[ProviderId];
 export const TOOL_IDS: readonly ToolId[] = Object.values(TOOL_OF);

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { confirm, offerShellSetup } from '../scripts/setup-shell.ts';
+import { SHELL_COMMAND_TIMEOUT_MS, SHELL_TEST_TIMEOUT_MS } from './helpers/shell.ts';
 import { tempDir } from './helpers/tempDir.ts';
 
 let home: string;
@@ -76,7 +77,7 @@ describe('optional shell setup', () => {
     expect(await readdir(home)).toEqual([]);
   });
 
-  it.each([['/bin/zsh', '.zshrc'], ['/bin/bash', '.bashrc']])('appends once and loads safely in %s', async (shell, name) => {
+  it.each([['/bin/zsh', '.zshrc'], ['/bin/bash', '.bashrc']])('appends once and loads safely in %s', { timeout: SHELL_TEST_TIMEOUT_MS }, async (shell, name) => {
     const file = join(home, name);
     const options = setup({ SHELL: shell });
     await writeFile(file, 'existing=kept', { mode: 0o600 });
@@ -90,7 +91,7 @@ describe('optional shell setup', () => {
 
     // Restrict PATH to this fixture so the shell cannot use the installed aiu.
     const loadStartup = (prefix = '') => spawnSync(shell, ['-c', prefix + '. "$1"; echo "$existing ${loaded:-absent}"', shell, file], {
-      env: { HOME: home, PATH: home }, encoding: 'utf8', timeout: 3000,
+      env: { HOME: home, PATH: home }, encoding: 'utf8', timeout: SHELL_COMMAND_TIMEOUT_MS,
     });
     expect(loadStartup()).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });
     expect(loadStartup('aiu() { :; }; ')).toMatchObject({ status: 0, stdout: 'kept absent\n', stderr: '' });

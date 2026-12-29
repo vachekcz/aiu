@@ -63,7 +63,7 @@ function deps(): Partial<CliDeps> {
     saveCredentials: async (id, value) => void credentials.set(id, value),
     deleteCredentials: async (id) => void credentials.delete(id),
     io: fakeLoginIO(),
-    out:(text) => (stdout += `${text}\n`),
+    out: (text) => (stdout += `${text}\n`),
     err: (text) => (stderr += `${text}\n`),
     now: () => NOW,
     color: 'none',

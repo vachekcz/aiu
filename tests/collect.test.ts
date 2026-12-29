@@ -21,7 +21,6 @@ interface FakeProvider extends Provider<FakeCredentials> {
   refreshCalls: number;
   refreshSignals: AbortSignal[];
   fetchTokens: string[];
-  fetchStarts: number[];
 }
 
 function fakeProvider(options: {
@@ -33,7 +32,6 @@ function fakeProvider(options: {
     refreshCalls: 0,
     refreshSignals: [],
     fetchTokens: [],
-    fetchStarts: [],
     login: async () => ({ credentials: { token: 'x', expiresAt: FRESH } }),
     needsRefresh: (credentials, now) => credentials.expiresAt <= now.getTime(),
     refresh: async (credentials, signal) => {
@@ -44,7 +42,6 @@ function fakeProvider(options: {
     },
     fetchUsage: async (credentials) => {
       provider.fetchTokens.push(credentials.token);
-      provider.fetchStarts.push(Date.now());
       await options.fetch?.(credentials, provider.fetchTokens.length);
       return { plan: 'max', limits: [{ label: '5h', percent: 10, resetsAt: null, severity: 'normal' }] };
     },
@@ -79,15 +76,19 @@ beforeEach(async () => {
 
 describe('collectUsage', () => {
   it('fetches accounts in parallel and keeps input order', async () => {
-    const provider = fakeProvider({ fetch: () => sleep(50) });
+    // Each request waits until both are running, so fetching one after the other would never finish.
+    const bothRunning = Promise.withResolvers<void>();
+    const provider = fakeProvider({
+      fetch: (_credentials, call) => {
+        if (call === 2) bothRunning.resolve();
+        return bothRunning.promise;
+      },
+    });
     store.set('claude/personal', { token: 'a', expiresAt: FRESH });
     store.set('chatgpt/pro', { token: 'b', expiresAt: FRESH });
 
     const result = await collectUsage([claudePersonal, chatgptPro], deps({ claude: provider, chatgpt: provider }));
 
-    // Overlap, not wall-clock: the second fetch starts before the first one's 50 ms sleep ends.
-    const [first, second] = [...provider.fetchStarts].sort((a, b) => a - b);
-    expect(second! - first!).toBeLessThan(50);
     expect(result.map((usage) => [usage.account.label, usage.status])).toEqual([
       ['personal', 'ok'],
       ['pro', 'ok'],

@@ -3,7 +3,7 @@ import { findProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
 import { formatElapsed, type ColorMode } from './render.ts';
 import type { applyHome } from './shell.ts';
-import { resolveToolId, type ToolStatus } from './tools.ts';
+import { resolveProviderId, type ToolStatus } from './tools.ts';
 import { accountId, LABEL_PATTERN, needsLogin, type Account, type AccountUsage, type ProviderId } from './types.ts';
 
 export interface SwitchDeps {
@@ -161,15 +161,13 @@ async function selectAccount(
 
 const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessions keep their profile.';
 
-const hasFailed = (state: UsageState): boolean => (state.failedIds?.size ?? 0) > 0;
-
 const pickerData = (state: UsageState, failure?: string): PickerData => ({
   usages: state.usages,
   activeIds: state.activeIds,
   manualLogins: state.manualLogins,
   updatedAt: oldestFetch(state),
   checkedAt: state.checkedAt,
-  failed: hasFailed(state),
+  failed: (state.failedIds?.size ?? 0) > 0,
   ...(failure ? { failure } : {}),
 });
 
@@ -203,11 +201,9 @@ export async function pickAndSwitch(
     return pickerData(state, adopt(fresh));
   };
   while (true) {
-    const live = {
-      intervalMs: REFRESH_INTERVAL_MS, now: deps.now, updatedAt: oldestFetch(state), checkedAt: state.checkedAt, failed: hasFailed(state), failure: refreshFailure(staleRows(state.usages)), load,
-    };
-    const choice = await deps.pick(state.usages, state.activeIds, deps.now(), deps.color, {
-      tools: state.tools, manualLogins: state.manualLogins, selectedId, notice, live, addable: logins.services,
+    const data = pickerData(state, refreshFailure(staleRows(state.usages)));
+    const choice = await deps.pick(data, deps.now(), deps.color, {
+      tools: state.tools, selectedId, notice, live: { intervalMs: REFRESH_INTERVAL_MS, now: deps.now, load }, addable: logins.services,
     });
     if (!choice) return 0;
     selectedId = choice.id;
@@ -244,8 +240,8 @@ export async function switchCommand(
   logins: Logins,
 ): Promise<number> {
   const [name, label, ...extra] = argument?.split('/') ?? [];
-  const tool = name && resolveToolId(name);
-  if ((argument !== undefined && !tool) || (label !== undefined && !LABEL_PATTERN.test(label)) || extra.length || (auto && label)) {
+  const provider = name ? resolveProviderId(name) : undefined;
+  if ((argument !== undefined && !provider) || (label !== undefined && !LABEL_PATTERN.test(label)) || extra.length || (auto && label)) {
     deps.err('Usage: aiu switch [claude|codex|chatgpt|grok] [--auto] or aiu switch <provider>/<label>');
     return 2;
   }
@@ -253,7 +249,6 @@ export async function switchCommand(
     deps.err('Interactive switching requires a terminal. Use aiu switch <provider>/<label> or --auto.');
     return 2;
   }
-  const provider = tool === 'codex' ? 'chatgpt' : tool || undefined;
   const state = await load(provider, !label && !auto);
   const { usages } = state;
   if (!auto && !label) {

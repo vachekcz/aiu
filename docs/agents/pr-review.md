@@ -35,8 +35,8 @@ changes claim:
   `pnpm-lock.yaml`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`,
   `.nvmrc`, `.github/`, `.githooks/`, `.claude/settings.json`
 - prose: `docs/**`, `AGENTS.md`, `README.md`
-- user-visible text: CLI output and error messages in `src/cli.ts` and
-  `src/render.ts`
+- user-visible text: CLI output and error messages in `src/cli.ts`,
+  `src/logins.ts` and `src/render.ts`
 - the PR title and body, and the linked issue's „Hotovo, když" when there is one
 
 Exclusions: `docs/superpowers/**` (design specs and implementation plans) is a

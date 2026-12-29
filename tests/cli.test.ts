@@ -190,13 +190,16 @@ describe('aiu', () => {
 
     it('no longer reports a failed refresh after the only old row is reauthorized', async () => {
       await rateLimitedAccount();
-      const seen: (boolean | undefined)[] = [];
-      const pick: typeof pickAccount = async (_usages, _active, _now, _color, options) => {
-        seen.push(options?.live?.failed);
+      const seen: Pick<PickerData, 'failed' | 'failure'>[] = [];
+      const pick: typeof pickAccount = async ({ failed, failure }) => {
+        seen.push({ failed, failure });
         return seen.length === 1 ? { action: 'reauthorize', id: 'claude/personal' } : null;
       };
       expect(await main([], { ...cached(), interactive: true, pick })).toBe(0);
-      expect(seen).toEqual([true, false]);
+      expect(seen).toEqual([
+        { failed: true, failure: 'Could not refresh claude/personal: Claude usage HTTP 429' },
+        { failed: false, failure: undefined },
+      ]);
     });
 
     it.each([
@@ -712,7 +715,7 @@ describe('aiu switch', () => {
     pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
     toolVersions.claude = '2.1.330 (Claude Code)';
     expect(await main(command ? [command] : [], options)).toBe(0);
-    expect(pick).toHaveBeenCalledWith(expect.any(Array), new Set(['claude/main']), NOW, 'none', expect.objectContaining({
+    expect(pick).toHaveBeenCalledWith(expect.objectContaining({ activeIds: new Set(['claude/main']) }), NOW, 'none', expect.objectContaining({
       tools: [expect.objectContaining({ id: 'claude', installed: '2.1.330' })],
     }));
     expect(apply).toHaveBeenCalledExactlyOnceWith('claude', join(dir, 'profiles', 'claude', 'other'), expect.any(Function));
@@ -749,8 +752,8 @@ describe('aiu switch', () => {
     expect(upsert).not.toHaveBeenCalled();
     expect(locks.filter((name) => name === 'claude__main')).toHaveLength(2);
     expect(locks.filter((name) => name === 'claude__other')).toHaveLength(1);
-    expect(pick.mock.calls[0]![0][0]).toMatchObject({ limits: [{ percent: 100 }] });
-    const [rows, active, , , context] = pick.mock.calls[1]!;
+    expect(pick.mock.calls[0]![0].usages[0]).toMatchObject({ limits: [{ percent: 100 }] });
+    const [{ usages: rows, activeIds: active }, , , context] = pick.mock.calls[1]!;
     expect(rows[0]).toMatchObject({ account: accounts[0], status: 'ok', limits: [{ percent: 15 }] });
     expect(active).toEqual(new Set([id]));
     expect(context).toMatchObject({ selectedId: id, notice: expect.stringContaining('Limits updated') });
@@ -766,7 +769,7 @@ describe('aiu switch', () => {
     provider.login = async () => ({ identity: 'other@example.com', credentials: { token: 'new' } });
     pick.mockResolvedValueOnce({ action: 'switch', id });
     expect(await main([], options)).toBe(0);
-    expect(pick.mock.calls[0]![0][1]).toMatchObject({ status: 'error', loginRequired: true });
+    expect(pick.mock.calls[0]![0].usages[1]).toMatchObject({ status: 'error', loginRequired: true });
     expect(credentials.get(id)).toEqual({ token: 'new' });
     expect(apply).toHaveBeenCalledExactlyOnceWith('claude', join(dir, 'profiles', 'claude', 'other'), expect.any(Function));
     expect(stdout).toContain('5h 85% left');
@@ -790,8 +793,8 @@ describe('aiu switch', () => {
     expect(credentials.get(id)).toEqual({ token: 'new' });
     expect(apply).not.toHaveBeenCalled();
     expect(options.profiles!.login).not.toHaveBeenCalled();
-    expect(pick.mock.calls[1]![0][1]).toMatchObject({ status: 'ok' });
-    expect(pick.mock.calls[1]![4]).toMatchObject({ selectedId: id, notice: expect.stringMatching(/login saved.*cancel/i) });
+    expect(pick.mock.calls[1]![0].usages[1]).toMatchObject({ status: 'ok' });
+    expect(pick.mock.calls[1]![3]).toMatchObject({ selectedId: id, notice: expect.stringMatching(/login saved.*cancel/i) });
   });
 
   it('repairs missing usage credentials even for the active CLI profile', async () => {
@@ -822,7 +825,7 @@ describe('aiu switch', () => {
       expect(await main([], options)).toBe(0);
       expect(credentials.get(id)).toEqual({ token: 'other' });
       expect(credentials.get('claude/main')).toEqual({ token: 'main' });
-      const context = pick.mock.calls[1]![4]!;
+      const context = pick.mock.calls[1]![3]!;
       expect(context.selectedId).toBe(id);
       expect(context.notice).toBeTruthy();
       expect(context.notice).not.toContain('confidential response');
@@ -838,7 +841,7 @@ describe('aiu switch', () => {
     const login = vi.spyOn(options.providers!.claude!, 'login');
     pick.mockResolvedValueOnce({ action: 'switch', id });
     expect(await main([], options)).toBe(0);
-    expect(pick.mock.calls[0]![4]!.manualLogins?.get(id)).toBe('aiu login claude --name main');
+    expect(pick.mock.calls[0]![0].manualLogins?.get(id)).toBe('aiu login claude --name main');
     expect(login).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
   });
@@ -850,7 +853,7 @@ describe('aiu switch', () => {
     pick.mockResolvedValueOnce({ action: 'reauthorize', id: 'chatgpt/pro' });
     expect(await main([], options)).toBe(0);
     expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });
-    expect(pick.mock.calls[1]![4]!.notice).toContain('Different subscription');
+    expect(pick.mock.calls[1]![3]!.notice).toContain('Different subscription');
   });
 
   it('does not prompt for a usage login on exhausted limits or network errors', async () => {
@@ -880,7 +883,7 @@ describe('aiu switch', () => {
     options.grokCli = async () => ({ account, status: 'error', message: 'Login expired', loginRequired: true });
     pick.mockResolvedValueOnce({ action: 'switch', id: accountId(account) });
     expect(await main([], options)).toBe(0);
-    expect(pick.mock.calls[0]![4]!.manualLogins).toEqual(new Map([
+    expect(pick.mock.calls[0]![0].manualLogins).toEqual(new Map([
       ['grok/web', 'aiu login grok --name web'], ['grok/cli@example.com', 'grok login'],
     ]));
     expect(stdout).toContain('\n  grok login\n');
@@ -913,7 +916,7 @@ describe('aiu switch', () => {
     const id = 'grok/old@example.com';
     pick.mockResolvedValueOnce({ action: 'switch', id });
     expect(await main([], options)).toBe(0);
-    expect(pick.mock.calls[0]![4]!.manualLogins?.get(id)).toBe(command);
+    expect(pick.mock.calls[0]![0].manualLogins?.get(id)).toBe(command);
     expect(stdout).toContain(`\n  ${command}\n`);
     expect(await main(['switch', id], options)).toBe(1);
     expect(stderr).toContain(command);
@@ -933,8 +936,8 @@ describe('aiu switch', () => {
     } : null;
     const tty = terminal();
     tty.output.columns = 80;
-    pick.mockImplementationOnce((rows, active, now, color, context) => {
-      const selection = pickAccount(rows, active, now, color, { ...context, ...tty.streams });
+    pick.mockImplementationOnce((data, now, color, context) => {
+      const selection = pickAccount(data, now, color, { ...context, ...tty.streams });
       tty.input.write('\x1b[B\r');
       return selection;
     });
@@ -952,7 +955,7 @@ describe('aiu switch', () => {
     options.profiles!.login = async () => { throw new Error('CLI login cancelled'); };
     pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
     expect(await main([], options)).toBe(0);
-    expect(pick.mock.calls[1]![4]).toMatchObject({ selectedId: 'claude/other', notice: 'CLI login cancelled' });
+    expect(pick.mock.calls[1]![3]).toMatchObject({ selectedId: 'claude/other', notice: 'CLI login cancelled' });
     expect(apply).not.toHaveBeenCalled();
   });
 
@@ -960,7 +963,7 @@ describe('aiu switch', () => {
     expect(await main(['switch', 'codex'], options)).toBe(0);
     expect(locks).toEqual(['chatgpt__pro']);
     expect(toolCommands).toEqual(['codex --version @3000']);
-    expect(pick.mock.calls[0]![0].map((usage) => usage.account.label)).toEqual(['pro']);
+    expect(pick.mock.calls[0]![0].usages.map((usage) => usage.account.label)).toEqual(['pro']);
     expect(apply).not.toHaveBeenCalled();
     expect(stdout).toBe('');
   });
@@ -1007,7 +1010,7 @@ describe('aiu switch', () => {
     options.profiles!.email = async (_, home) => home === '/original' ? 'two@example.com' : null;
     pick.mockResolvedValueOnce({ action: 'switch', id: 'grok/two@example.com' });
     expect(await main(['switch', 'grok'], options)).toBe(0);
-    expect(pick.mock.calls[0]![1]).toEqual(new Set(['grok/one@example.com']));
+    expect(pick.mock.calls[0]![0].activeIds).toEqual(new Set(['grok/one@example.com']));
     expect(apply).toHaveBeenCalledWith('grok', '/original', expect.any(Function));
   });
 
@@ -1063,8 +1066,8 @@ describe('aiu switch', () => {
       pick.mockResolvedValueOnce({ action: 'add', provider, id });
       expect(await main([], options)).toBe(0);
       expect(pick).toHaveBeenCalledTimes(2);
-      const [rows, active, , , context] = pick.mock.calls[1]!;
-      return { ids: rows.map((row) => accountId(row.account)), rows, active, context: context! };
+      const [data, , , context] = pick.mock.calls[1]!;
+      return { ids: data.usages.map((row) => accountId(row.account)), rows: data.usages, active: data.activeIds, data, context: context! };
     };
     const untouched = () => {
       expect([...credentials.keys()]).toEqual(['claude/main', 'claude/other', 'chatgpt/pro']);
@@ -1081,7 +1084,7 @@ describe('aiu switch', () => {
       signInAs('New@Example.com');
       toolVersions.claude = '2.1.330 (Claude Code)';
       const { rows, ids, context } = await add('claude');
-      expect(pick.mock.calls[0]![4]).toMatchObject({ addable: ['claude', 'chatgpt'] });
+      expect(pick.mock.calls[0]![3]).toMatchObject({ addable: ['claude', 'chatgpt'] });
       expect(credentials.get('claude/new@example.com')).toEqual({ token: 'new' });
       expect(accounts.at(-1)).toEqual({ provider: 'claude', label: 'new@example.com', identity: 'New@Example.com' });
       expect(rows[ids.indexOf('claude/new@example.com')]).toMatchObject({ status: 'ok', limits: [{ percent: 15 }] });
@@ -1099,7 +1102,7 @@ describe('aiu switch', () => {
       const email = options.profiles!.email;
       options.profiles!.email = async (service, home) => (service === 'claude' ? 'new@example.com' : email(service, home));
       expect((await add('claude')).active).toEqual(new Set(['claude/new@example.com']));
-      expect(pick.mock.calls[0]![1]).toEqual(new Set());
+      expect(pick.mock.calls[0]![0].activeIds).toEqual(new Set());
     });
 
     it('asks before renewing an account that is already added', async () => {
@@ -1161,14 +1164,14 @@ describe('aiu switch', () => {
         signal.throwIfAborted();
         throw new Error('Not aborted');
       };
-      const { ids, active, context } = await add('claude');
+      const { ids, active, data, context } = await add('claude');
       expect(stderr).toContain('Loading limits');
       expect(credentials.get('claude/new@example.com')).toEqual({ token: 'new' });
       expect(ids).toContain('claude/new@example.com');
       expect(active).toEqual(new Set(['claude/main']));
       expect(context).toMatchObject({ selectedId: 'claude/new@example.com', notice: '✓ Added claude/new@example.com.' });
       // The open picker loads them right away instead of in a minute.
-      expect(context.live!.checkedAt.getTime() + context.live!.intervalMs).toBeLessThanOrEqual(NOW.getTime());
+      expect(data.checkedAt.getTime() + context.live!.intervalMs).toBeLessThanOrEqual(NOW.getTime());
       expect(process.listenerCount('SIGINT')).toBe(0);
     });
 
@@ -1249,15 +1252,15 @@ describe('aiu switch', () => {
         return { action: 'add', provider: 'claude', id: 'claude/main' };
       });
       expect(await main([], options)).toBe(0);
-      const rows = new Map(pick.mock.calls[1]![0].map((row) => [accountId(row.account), row]));
+      const rows = new Map(pick.mock.calls[1]![0].usages.map((row) => [accountId(row.account), row]));
       expect(rows.get('claude/main')).toMatchObject({ status: 'ok', limits: [{ percent: 100 }] });
       expect(rows.get('claude/new@example.com')).toMatchObject({ status: 'error', message: 'Offline' });
-      expect(pick.mock.calls[1]![4]!.notice).toBe('✓ Added claude/new@example.com.');
+      expect(pick.mock.calls[1]![3]!.notice).toBe('✓ Added claude/new@example.com.');
     });
 
     it.each([['claude', 'claude'], ['codex', 'chatgpt']])('offers only the filtered service of aiu switch %s', async (name, service) => {
       expect(await main(['switch', name], options)).toBe(0);
-      expect(pick.mock.calls[0]![4]!.addable).toEqual([service]);
+      expect(pick.mock.calls[0]![3]!.addable).toEqual([service]);
     });
 
     it.each([[[]], [['switch']], [['switch', 'claude']]])('opens the picker without any account (args: %j)', async (argv) => {
@@ -1265,8 +1268,8 @@ describe('aiu switch', () => {
       signInAs('new@example.com');
       pick.mockResolvedValueOnce({ action: 'add', provider: 'claude' });
       expect(await main(argv, options)).toBe(0);
-      expect(pick.mock.calls[0]![0]).toEqual([]);
-      expect(pick.mock.calls[1]![0]).toMatchObject([{ account: { label: 'new@example.com' }, status: 'ok' }]);
+      expect(pick.mock.calls[0]![0].usages).toEqual([]);
+      expect(pick.mock.calls[1]![0].usages).toMatchObject([{ account: { label: 'new@example.com' }, status: 'ok' }]);
       expect(stdout + stderr).toBe('Loading limits…\n');
     });
 
@@ -1301,9 +1304,10 @@ describe('aiu switch', () => {
       const grokCli = vi.fn<CliDeps['grokCli']>(async () => null);
       const signal = new AbortController().signal;
       let next: PickerData | undefined;
-      pick.mockImplementationOnce(async (_rows, _active, _now, _color, context) => {
+      pick.mockImplementationOnce(async (data, _now, _color, context) => {
         const live = context!.live!;
-        expect(live).toMatchObject({ intervalMs: 60_000, updatedAt: NOW, checkedAt: NOW });
+        expect(data).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
+        expect(live.intervalMs).toBe(60_000);
         expect(live.now()).toBe(NOW);
         const versionChecks = toolCommands.length;
         const profileChecks = email.mock.calls.length;
@@ -1322,15 +1326,14 @@ describe('aiu switch', () => {
       expect(next).toMatchObject({ activeIds: new Set(['claude/main']), updatedAt: LATER, checkedAt: LATER });
       expect(next!.failure).toBeUndefined();
       expect(grokCli).toHaveBeenLastCalledWith(dir, signal);
-      const [rows, active, , , context] = pick.mock.calls[1]!;
-      expect(percents(rows)).toEqual([77, 77, 15]);
-      expect(active).toEqual(new Set(['claude/main']));
+      const [data, , , context] = pick.mock.calls[1]!;
+      expect(percents(data.usages)).toEqual([77, 77, 15]);
+      expect(data).toMatchObject({ activeIds: new Set(['claude/main']), updatedAt: LATER, checkedAt: LATER });
       expect(context!.tools).toEqual([expect.objectContaining({ id: 'claude', installed: '2.1.330' })]);
-      expect(context!.live).toMatchObject({ updatedAt: LATER, checkedAt: LATER });
     });
 
     it('reloads only the filtered service of aiu switch codex', async () => {
-      pick.mockImplementationOnce(async (_rows, _active, _now, _color, context) => {
+      pick.mockImplementationOnce(async (_data, _now, _color, context) => {
         const next = await context!.live!.load(new AbortController().signal);
         expect(next.usages.map((usage) => accountId(usage.account))).toEqual(['chatgpt/pro']);
         return null;
@@ -1340,11 +1343,11 @@ describe('aiu switch', () => {
     });
 
     it('keeps the last good limits and says which accounts could not be refreshed', async () => {
-      pick.mockImplementationOnce(async (rows, _active, _now, _color, context) => {
+      pick.mockImplementationOnce(async (data, _now, _color, context) => {
         options.providers!.claude!.fetchUsage = async () => { throw new Error('Offline'); };
         clock = LATER;
         const next = await context!.live!.load(new AbortController().signal);
-        expect(next.usages).toEqual(rows);
+        expect(next.usages).toEqual(data.usages);
         expect(next).toMatchObject({
           updatedAt: NOW, checkedAt: LATER, failure: 'Could not refresh 2 accounts. claude/main: Offline',
         });
@@ -1355,7 +1358,7 @@ describe('aiu switch', () => {
     });
 
     it('ignores a reload that the closing picker aborted', async () => {
-      pick.mockImplementationOnce(async (rows, _active, _now, _color, context) => {
+      pick.mockImplementationOnce(async (data, _now, _color, context) => {
         reports(77);
         clock = LATER;
         const controller = new AbortController();
@@ -1363,14 +1366,14 @@ describe('aiu switch', () => {
         const requests = vi.spyOn(options.providers!.claude!, 'fetchUsage');
         const next = await context!.live!.load(controller.signal);
         expect(requests).not.toHaveBeenCalled();
-        expect(next.usages).toEqual(rows);
+        expect(next.usages).toEqual(data.usages);
         expect(next).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
         expect(next.failure).toBeUndefined();
         return { action: 'reauthorize', id: 'chatgpt/pro' };
       });
       options.providers!.chatgpt!.login = async () => ({ identity: 'pro@example.com', credentials: { token: 'new' } });
       expect(await main([], options)).toBe(0);
-      expect(percents(pick.mock.calls[1]![0])).toEqual([100, 15, 15]);
+      expect(percents(pick.mock.calls[1]![0].usages)).toEqual([100, 15, 15]);
     });
 
     it('keeps the schedule and the age of the other rows across a reauthorization', async () => {
@@ -1379,13 +1382,13 @@ describe('aiu switch', () => {
         return { action: 'reauthorize', id: 'claude/main' };
       });
       expect(await main([], options)).toBe(0);
-      expect(pick.mock.calls[1]![4]!.live).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
-      expect(pick.mock.calls[1]![4]!.notice).toContain('Limits updated');
+      expect(pick.mock.calls[1]![0]).toMatchObject({ updatedAt: NOW, checkedAt: NOW });
+      expect(pick.mock.calls[1]![3]!.notice).toContain('Limits updated');
     });
 
     it('counts a reauthorized row as fresh again', async () => {
       const LATEST = new Date(LATER.getTime() + 30_000);
-      pick.mockImplementationOnce(async (_rows, _active, _now, _color, context) => {
+      pick.mockImplementationOnce(async (_data, _now, _color, context) => {
         const working = options.providers!.claude!.fetchUsage;
         options.providers!.claude!.fetchUsage = async (value, signal) => {
           if ((value as { token: string }).token === 'main') throw new Error('Offline');
@@ -1400,7 +1403,7 @@ describe('aiu switch', () => {
       });
       options.providers!.claude!.login = async () => ({ identity: 'me@example.com', credentials: { token: 'new' } });
       expect(await main([], options)).toBe(0);
-      expect(pick.mock.calls[1]![4]!.live).toMatchObject({ updatedAt: LATER, checkedAt: LATER });
+      expect(pick.mock.calls[1]![0]).toMatchObject({ updatedAt: LATER, checkedAt: LATER });
     });
 
     it('offers no refresh outside the picker', async () => {

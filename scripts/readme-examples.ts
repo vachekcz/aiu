@@ -244,11 +244,10 @@ export async function renderExample({ usages, activeIds, tools, interactive }: E
   const live = {
     intervalMs: 60_000,
     now: () => NOW,
-    updatedAt: loadedAt,
-    checkedAt: loadedAt,
     load: async () => { throw new Error('The example never reloads'); },
   };
-  const picking = pickAccount(usages, active, NOW, 'truecolor', { ...tty.streams, tools, live, addable: ['claude', 'chatgpt', 'grok'] });
+  const data = { usages, activeIds: active, updatedAt: loadedAt, checkedAt: loadedAt };
+  const picking = pickAccount(data, NOW, 'truecolor', { ...tty.streams, tools, live, addable: ['claude', 'chatgpt', 'grok'] });
   tty.input.end('q');
   await picking;
   // Keep the colours, dropping the screen, cursor and line-clearing commands.

@@ -306,9 +306,12 @@ function notesFor(state: AccountState, premium: string[], now: Date): Cell[] {
 /** Signing in again takes a browser, so say it a week ahead. Any earlier it would only take up room. */
 const LOGIN_NOTICE_MS = 7 * DAY_MS;
 
-function loginNotes({ loginEndsAt }: OkUsage, cliLoginEndsAt: Date | undefined, now: Date): Cell[] {
-  return ([['usage login', loginEndsAt], ['CLI login', cliLoginEndsAt]] as const).flatMap(([name, endsAt]) =>
-    endsAt && endsAt.getTime() - now.getTime() <= LOGIN_NOTICE_MS ? [[segment(`${name} ends ${inTime(endsAt, now)}`, 'yellow')]] : []);
+function loginNotes(usage: AccountUsage, cliLoginEndsAt: Date | undefined, now: Date): Cell[] {
+  const note = (name: string, endsAt: Date | undefined): Cell[] => {
+    if (!endsAt || endsAt.getTime() - now.getTime() > LOGIN_NOTICE_MS) return [];
+    return [[segment(endsAt <= now ? `${name} has ended` : `${name} ends within ${formatCountdown(endsAt, now)}`, 'yellow')]];
+  };
+  return [...note('usage login', usage.status === 'ok' ? usage.loginEndsAt : undefined), ...note('CLI login', cliLoginEndsAt)];
 }
 
 function stateMarker(state: AccountState, recommended: boolean): Segment {
@@ -358,10 +361,12 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
     const id = accountId(usage.account);
     const glyph = [...activeColumn(usage), usage.status === 'error' ? segment('!', 'red') : segment(' ')];
     const account = [segment(usage.account.label, 'dim')];
+    // The notes go first, so that the command in the hint stays next to the message it belongs to.
+    const message = (text: Segment) => joinNotes([...loginNotes(usage, cliLoginEnds?.get(id), now), [text]]);
     if (usage.status === 'error') {
-      return [{ type: 'span', id, glyph, account, message: [segment(usage.message, 'red')], hint: usage.hint }];
+      return [{ type: 'span', id, glyph, account, message: message(segment(usage.message, 'red')), hint: usage.hint }];
     }
-    return [{ type: 'span', id, glyph, account, message: [segment('no limits reported', 'dim')] }];
+    return [{ type: 'span', id, glyph, account, message: message(segment('no limits reported', 'dim')) }];
   });
   const freeAt = (state: AccountState): Pick<Limit, 'resetsAt'> => ({ resetsAt: freesUpAt(state.usage) });
   const burnable = ok.filter((state) => !state.weeklyUsedUp).sort((first, second) => byDeadline(deadline(first), deadline(second)));

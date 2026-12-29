@@ -36,7 +36,7 @@ export interface Reload {
 export interface UsageState {
   usages: AccountUsage[];
   activeIds: ReadonlySet<string>;
-  /** When the CLI's own login of an active account ends, where the CLI says so. */
+  /** When the CLI's own login of an active account ends at the latest, where the CLI says so. */
   cliLoginEnds: ReadonlyMap<string, Date>;
   tools: ToolStatus[];
   manualLogins: ReadonlyMap<string, string>;

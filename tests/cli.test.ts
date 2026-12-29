@@ -754,7 +754,7 @@ describe('aiu switch', () => {
     expect(seen).toEqual(Array(2).fill(new Map([['claude/main', endsAt]])));
     expect(status.mock.calls.filter(([service]) => service === 'claude')).toHaveLength(1);
     expect(await main(['--print'], options)).toBe(0);
-    expect(stdout).toContain('CLI login ends in 3d 0h');
+    expect(stdout).toContain('CLI login ends within 3d 0h');
     stdout = '';
     expect(await main(['--json'], options)).toBe(0);
     expect(JSON.parse(stdout).accounts[0]).toMatchObject({ id: 'claude/main', cliLoginEndsAt: endsAt.toISOString() });

@@ -518,16 +518,17 @@ describe('renderJson with shared limits', () => {
 });
 
 describe('the end of a login', () => {
-  const { at, ok, week } = usageBuilders(now);
+  const { at, failed, ok, week } = usageBuilders(now);
   const DAY = 24;
   const row = (hours: number, percent = 30) => ({ ...ok('claude', 'work', [week(percent, 48)]), loginEndsAt: at(hours) });
   const print = (usage: AccountUsage, cliLoginEnds?: ReadonlyMap<string, Date>) =>
     renderOverview([usage], now, { color: 'none', cliLoginEnds });
 
   it.each([
-    [7 * DAY, 'usage login ends in 7d 0h'],
-    [5, 'usage login ends in 5h 0m'],
-    [-1, 'usage login ends now'],
+    [7 * DAY, 'usage login ends within 7d 0h'],
+    [5, 'usage login ends within 5h 0m'],
+    [0, 'usage login has ended'],
+    [-5, 'usage login has ended'],
   ])('is noted in its last week (%i hours before)', (hours, note) => {
     expect(print(row(hours))).toContain(note);
   });
@@ -538,7 +539,16 @@ describe('the end of a login', () => {
 
   it('is noted beside a used-up week and separately for the CLI', () => {
     const output = print(row(30, 100), new Map([['claude/work', at(50)]]));
-    expect(output).toMatch(/back in 2d 0h · usage login ends in 1d 6h · CLI login ends in 2d 2h/);
+    expect(output).toMatch(/back in 2d 0h · usage login ends within 1d 6h · CLI login ends within 2d 2h/);
+  });
+
+  it.each([
+    ['whose usage login has expired', { ...failed('claude', 'work', 'Login expired'), hint: 'aiu login claude --name work' },
+      'CLI login ends within 2d 2h · Login expired — run: aiu login claude --name work'],
+    ['without limits', ok('claude', 'work', []), 'CLI login ends within 2d 2h · no limits reported'],
+  ])('is noted for the CLI on an account %s', (_name, usage, text) => {
+    expect(print(usage, new Map([['claude/work', at(50)]]))).toContain(text);
+    expect(print(usage, new Map([['claude/work', at(30 * DAY)]]))).not.toContain('CLI login');
   });
 
   it('is always in the JSON output', () => {
@@ -547,7 +557,7 @@ describe('the end of a login', () => {
   });
 
   it('is reported for the CLI even when the usage login has expired', () => {
-    const expired = usageBuilders(now).failed('claude', 'work', 'Login expired');
+    const expired = failed('claude', 'work', 'Login expired');
     const [account] = JSON.parse(renderJson([expired], now, [], undefined, new Map([['claude/work', at(1)]]))).accounts;
     expect(account.cliLoginEndsAt).toBe(at(1).toISOString());
   });

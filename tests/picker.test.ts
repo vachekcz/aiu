@@ -35,8 +35,8 @@ describe('interactive account picker', () => {
     const frame = tty.screen();
     tty.input.write('q');
     await picking;
-    expect(frame).toContain('usage login ends in 1h 30m');
-    expect(frame).toContain('CLI login ends in 1h 30m');
+    expect(frame).toContain('usage login ends within 1h 30m');
+    expect(frame).toContain('CLI login ends within 1h 30m');
   });
 
   it('keeps recommendations, all three tools and controls in a resized 80×24 picker', async () => {

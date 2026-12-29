@@ -19,7 +19,7 @@ const originalHome = (provider: ProviderId) => process.env[`AIU_BASE_${HOME_VARI
 
 export interface ProfileStatus {
   email: string;
-  /** When the CLI's own login ends. Only Claude Code says so. */
+  /** The latest date the CLI's own login is expected to end; it can end a few days earlier. Only Claude Code says so. */
   endsAt?: Date;
   /** The CLI still names the account, but its login has already ended. */
   ended?: true;

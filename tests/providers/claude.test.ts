@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildClaudeAuthorizeUrl, claudeProvider, parseClaudeUsage } from '../../src/providers/claude.ts';
-import { AuthExpiredError } from '../../src/types.ts';
 import { stubFetch } from '../helpers/fetch.ts';
 import { loadFixture } from '../helpers/fixtures.ts';
 import { jsonResponse } from '../helpers/http.ts';
@@ -181,11 +180,6 @@ describe('claudeProvider.refresh', () => {
     expect(refreshed).toEqual({ accessToken: 'new', refreshToken: 'old-rt', expiresAt: NOW.getTime() + 3600_000 });
   });
 
-  it.each([400, 401])('throws AuthExpiredError on HTTP %i', async (status) => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, status));
-    await expect(claudeProvider.refresh(credentials, new AbortController().signal)).rejects.toBeInstanceOf(AuthExpiredError);
-  });
-
   it('keeps the rotated token when its expiry is unknown and refreshes it next time', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ access_token: 'new', refresh_token: 'new-rt' }));
     const refreshed = await claudeProvider.refresh(credentials, new AbortController().signal);
@@ -219,11 +213,6 @@ describe('claudeProvider.fetchUsage', () => {
     expect(url).toBe('https://api.anthropic.com/api/oauth/usage');
     expect(init.headers).toMatchObject({ Authorization: 'Bearer at', 'anthropic-beta': 'oauth-2025-04-20' });
     expect(snapshot.limits).toHaveLength(3);
-  });
-
-  it('throws AuthExpiredError on 401', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({}, 401));
-    await expect(claudeProvider.fetchUsage(credentials, signal)).rejects.toBeInstanceOf(AuthExpiredError);
   });
 
   it('throws a descriptive error on other HTTP failures', async () => {

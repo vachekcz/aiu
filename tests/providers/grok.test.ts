@@ -196,11 +196,6 @@ describe('grokProvider.fetchUsage', () => {
     await expect(grokProvider.fetchUsage(CREDENTIALS, signal)).rejects.toBeInstanceOf(AuthExpiredError);
   });
 
-  it.each([401, 403])('treats HTTP %i without a challenge as an expired login', async (status) => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'unauthorized' }, status));
-    await expect(grokProvider.fetchUsage(CREDENTIALS, signal)).rejects.toBeInstanceOf(AuthExpiredError);
-  });
-
   it.each([
     ['a challenge', htmlResponse('<title>Just a moment...</title><div id="cf-chl-widget">', 403)],
     ['a WAF block', htmlResponse('<title>Attention Required! | Cloudflare</title><div id="cf-error-details">', 403)],

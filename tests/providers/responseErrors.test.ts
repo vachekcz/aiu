@@ -18,9 +18,11 @@ const grok = { cookie: 'sso=1', userAgent: 'test' };
 const htmlPage = (status: number) =>
   new Response('<!DOCTYPE html><title>Page</title>', { status, headers: { 'content-type': 'text/html; charset=UTF-8' } });
 
-/** The headers arrive, but the time runs out before the body does. */
-const timedOutBody = () =>
-  new Response(new ReadableStream({ start: (body) => body.error(new DOMException('Too slow', 'TimeoutError')) }));
+/** The headers arrive, but reading the body fails. */
+const brokenBody = (error: Error) => new Response(new ReadableStream({ start: (body) => body.error(error) }));
+const timedOutBody = () => brokenBody(new DOMException('Too slow', 'TimeoutError'));
+/** What fetch throws when the connection is lost half way. */
+const cutOffBody = () => brokenBody(new TypeError('terminated'));
 
 /** What the caller learns: the kind of the error decides the row, the message is what the user reads. */
 async function failure(request: () => Promise<unknown>, response: Response): Promise<string> {
@@ -58,7 +60,7 @@ describe('a failed request', () => {
     ['Grok usage', 401, 'AuthExpiredError: Grok rejected the cookie'],
     ['Grok usage', 403, 'AuthExpiredError: Grok rejected the cookie'],
     ['Grok usage', 429, 'RateLimitedError: Grok subscriptions HTTP 429'],
-  ])('%s, HTTP %i with JSON: %3$s', async (name, status, expected) => {
+  ])('%s, HTTP %i with JSON: %s', async (name, status, expected) => {
     expect(await failure(requests[name], jsonResponse({}, status))).toBe(expected);
   });
 
@@ -69,20 +71,25 @@ describe('a failed request', () => {
     ['Grok usage', 403, 'BlockedError: Grok subscriptions blocked by Cloudflare (HTTP 403)'],
     ['Grok usage', 429, 'RateLimitedError: Grok subscriptions HTTP 429'],
     ['Grok usage', 502, 'Error: Grok subscriptions HTTP 502'],
-  ])('%s, HTTP %i with an HTML page: %3$s', async (name, status, expected) => {
+  ])('%s, HTTP %i with an HTML page: %s', async (name, status, expected) => {
     expect(await failure(requests[name], htmlPage(status))).toBe(expected);
   });
 });
 
 describe('a successful request without a usable answer', () => {
-  it.each<[keyof typeof requests, string]>([
+  describe.each<[keyof typeof requests, string]>([
     ['Claude refresh', 'Error: Unexpected Claude token response'],
     ['Claude usage', 'Error: Unexpected Claude usage response'],
     ['ChatGPT refresh', 'Error: Unexpected ChatGPT token response'],
     ['ChatGPT usage', 'Error: Unexpected ChatGPT usage response'],
     ['Grok usage', 'Error: Unexpected Grok subscriptions response'],
-  ])('%s with an HTML page: %s', async (name, expected) => {
-    expect(await failure(requests[name], htmlPage(200))).toBe(expected);
+  ])('%s: %s', (name, expected) => {
+    it.each([
+      ['an HTML page', () => htmlPage(200)],
+      ['a connection lost half way', cutOffBody],
+    ])('after %s', async (_problem, response) => {
+      expect(await failure(requests[name], response())).toBe(expected);
+    });
   });
 
   it('names the grok.com rate limits when only they are unreadable', async () => {
@@ -134,8 +141,11 @@ describe('a failed Grok CLI request', () => {
     expect(await row(htmlPage(status))).toBe(expected);
   });
 
-  it('reports a page instead of JSON as an unexpected answer', async () => {
-    expect(await row(htmlPage(200))).toBe('Unexpected Grok usage response');
+  it.each([
+    ['a page instead of JSON', () => htmlPage(200)],
+    ['a connection lost half way', cutOffBody],
+  ])('reports %s as an unexpected answer', async (_problem, response) => {
+    expect(await row(response())).toBe('Unexpected Grok usage response');
   });
 
   it('reports a timeout while reading the answer as one', async () => {

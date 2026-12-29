@@ -11,7 +11,7 @@ import {
   type Limit,
   type UsageSnapshot,
 } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, checkResponse, readJson } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, checkResponse, isTimeout, readJson } from './parsing.ts';
 
 // The signed-in `grok` CLI already has a session in ~/.grok/auth.json. Its /usage screen reads
 // GET {proxy}/billing?format=credits. aiu only sends that access token. It never refreshes it and
@@ -173,10 +173,6 @@ function errorUsage(account: Account, error: unknown): AccountUsage {
   if (error instanceof BlockedError) return { account, status: 'error', message: 'Unavailable (blocked)' };
   if (isTimeout(error)) return { account, status: 'error', message: 'Timed out' };
   return { account, status: 'error', message: error instanceof Error ? error.message : String(error) };
-}
-
-function isTimeout(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
 /** Identify a CLI profile without fetching billing information or refreshing its login. */

@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXAMPLES, NOW as exampleNow } from '../scripts/readme-examples.ts';
 import { pickAccount, type LiveRefresh, type PickerData } from '../src/picker.ts';
-import { renderOverview } from '../src/render.ts';
+import { renderOverview, type ColorMode } from '../src/render.ts';
 import type { AccountUsage } from '../src/types.ts';
 import { terminal } from './helpers/terminal.ts';
 import { usageBuilders } from './helpers/usage.ts';
@@ -16,13 +16,21 @@ const accounts = [
   ok('claude', 'work', [session(12, 3), week(30, 48)]),
 ];
 
+type PickOptions = NonNullable<Parameters<typeof pickAccount>[3]>;
+type Opening = Partial<Omit<PickerData, 'usages'>> & PickOptions & { now?: Date; color?: ColorMode };
+
+/** Opens the picker on a fake terminal. By default nothing is active and the rows were loaded just now. */
+const open = (tty: ReturnType<typeof terminal>, usages: AccountUsage[], opening: Opening = {}) => {
+  const { activeIds = new Set(), manualLogins, now: at = now, updatedAt = at, checkedAt = at, failed: stale, failure, color = 'none', ...options } = opening;
+  const data = { usages, activeIds, manualLogins, updatedAt, checkedAt, failed: stale, failure };
+  return pickAccount(data, at, color, { ...tty.streams, ...options });
+};
+
 describe('interactive account picker', () => {
   it('keeps recommendations, all three tools and controls in a resized 80×24 picker', async () => {
     const example = EXAMPLES.find(({ interactive }) => interactive)!;
     const tty = terminal();
-    const picking = pickAccount(example.usages, new Set(example.activeIds), exampleNow, 'truecolor', {
-      ...tty.streams, tools: example.tools,
-    });
+    const picking = open(tty, example.usages, { activeIds: new Set(example.activeIds), now: exampleNow, color: 'truecolor', tools: example.tools });
     const wide = tty.readOutput();
     tty.output.columns = 80;
     tty.output.emit('resize');
@@ -47,8 +55,7 @@ describe('interactive account picker', () => {
   it.each(EXAMPLES.filter((example) => !example.interactive))('matches the normal overview for $file apart from the cursor and controls', async (example) => {
     const tty = terminal();
     const activeIds = new Set(example.activeIds);
-    const options = { ...tty.streams, tools: example.tools };
-    const picking = pickAccount(example.usages, activeIds, now, 'truecolor', options);
+    const picking = open(tty, example.usages, { activeIds, color: 'truecolor', tools: example.tools });
     const text = tty.screen().split('\n').slice(0, -2).join('\n').replace('❯', ' ');
     tty.input.write('\x03');
     await picking;
@@ -57,7 +64,7 @@ describe('interactive account picker', () => {
 
   it('uses the first inactive recommendation in CLI order and shows active accounts independently', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(['claude/personal', 'chatgpt/pro']), now, 'truecolor', tty.streams);
+    const picking = open(tty, accounts, { activeIds: new Set(['claude/personal', 'chatgpt/pro']), color: 'truecolor' });
     const frame = tty.readOutput();
     tty.input.write('\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/work' });
@@ -72,7 +79,7 @@ describe('interactive account picker', () => {
 
   it('skips an already active recommendation and wraps the arrow keys across groups', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(['claude/work']), now, 'none', tty.streams);
+    const picking = open(tty, accounts, { activeIds: new Set(['claude/work']) });
     const initial = tty.screen();
     tty.input.write('\x1b[B\x1b[B\x1b[A\r');
     expect(await picking).toEqual({ action: 'switch', id: 'grok/main' });
@@ -83,7 +90,7 @@ describe('interactive account picker', () => {
   it('shows when all recommendations are active and still allows manual selection', async () => {
     const tty = terminal();
     const active = new Set(['claude/work', 'chatgpt/pro', 'grok/main']);
-    const picking = pickAccount(accounts, active, now, 'basic', tty.streams);
+    const picking = open(tty, accounts, { activeIds: active, color: 'basic' });
     tty.input.write('\x1b[A\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/personal' });
     const text = tty.screen();
@@ -94,7 +101,7 @@ describe('interactive account picker', () => {
   it('requires a deliberate choice when no account can be recommended', async () => {
     const tty = terminal();
     const rows = [failed('claude', 'expired', 'Login expired'), ok('claude', 'blocked', [week(100, 10)])];
-    const picking = pickAccount(rows, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, rows);
     const initial = tty.screen();
     tty.input.write('rR\r\x1b[B\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/blocked' });
@@ -115,7 +122,7 @@ describe('interactive account picker', () => {
       ok('grok', 'later', [week(10, 6)]),
       ok('grok', 'first', [week(15, 2)]),
     ];
-    const picking = pickAccount(rows, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, rows);
     const first = tty.screen();
     tty.input.write('\x1b[B\x1b[B\r');
     expect(await picking).toEqual({ action: 'switch', id: 'grok/main' });
@@ -125,7 +132,7 @@ describe('interactive account picker', () => {
 
   it.each(['r', 'R'])('reauthorizes only the selected account with %s', async (key) => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(['claude/personal']), now, 'none', tty.streams);
+    const picking = open(tty, accounts, { activeIds: new Set(['claude/personal']) });
     tty.input.write('\x1b[A' + key);
     expect(await picking).toEqual({ action: 'reauthorize', id: 'claude/personal' });
     expect(tty.input.isRaw).toBe(false);
@@ -135,11 +142,7 @@ describe('interactive account picker', () => {
   it('resumes on an expired account after the rows move and offers to reauthorize before switching', async () => {
     const tty = terminal();
     const rows = [...accounts, { ...failed('claude', 'old', 'Login expired'), loginRequired: true as const }];
-    const picking = pickAccount(rows, new Set(['claude/old']), now, 'none', {
-      ...tty.streams,
-      selectedId: 'claude/old',
-      notice: 'Try\x1b[31m again\x1b[0m\n\x07',
-    });
+    const picking = open(tty, rows, { activeIds: new Set(['claude/old']), selectedId: 'claude/old', notice: 'Try\x1b[31m again\x1b[0m\n\x07' });
     const frame = tty.readOutput();
     tty.input.write('\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/old' });
@@ -153,11 +156,7 @@ describe('interactive account picker', () => {
   it('offers the native Grok login and ignores R on a CLI-only account', async () => {
     const tty = terminal();
     const rows = [{ ...failed('grok', 'cli', 'Login expired'), loginRequired: true as const }, ...accounts];
-    const picking = pickAccount(rows, new Set(), now, 'none', {
-      ...tty.streams,
-      selectedId: 'grok/cli',
-      manualLogins: new Map([['grok/cli', 'grok login']]),
-    });
+    const picking = open(tty, rows, { selectedId: 'grok/cli', manualLogins: new Map([['grok/cli', 'grok login']]) });
     const frame = tty.screen();
     tty.input.write('Rr\r');
     expect(await picking).toEqual({ action: 'switch', id: 'grok/cli' });
@@ -173,9 +172,7 @@ describe('interactive account picker', () => {
     const id = `grok/${label}`;
     const hint = `aiu login grok --name ${label}`;
     const row = { ...failed('grok', label, 'Login expired'), loginRequired: true as const, hint };
-    const picking = pickAccount([row], new Set(), now, 'none', {
-      ...tty.streams, selectedId: id, manualLogins: new Map([[id, hint]]),
-    });
+    const picking = open(tty, [row], { selectedId: id, manualLogins: new Map([[id, hint]]) });
     const frame = tty.screen();
     tty.input.write('rq');
     expect(await picking).toBeNull();
@@ -192,7 +189,7 @@ describe('interactive account picker', () => {
       ...failed('claude', 'team@example.com', 'Login expired', 'aiu login claude --name team@example.com'),
       loginRequired: true as const,
     };
-    const picking = pickAccount([row], new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/team@example.com' });
+    const picking = open(tty, [row], { selectedId: 'claude/team@example.com' });
     const frame = tty.screen();
     tty.input.write('r');
     expect(await picking).toEqual({ action: 'reauthorize', id: 'claude/team@example.com' });
@@ -211,7 +208,7 @@ describe('interactive account picker', () => {
       session(40, 2), week(23, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
     ]);
     const id = 'chatgpt/' + label;
-    const picking = pickAccount([row], new Set([id]), now, 'none', tty.streams);
+    const picking = open(tty, [row], { activeIds: new Set([id]) });
     const frames = [tty.screen()];
     for (let i = 0; i < 15 && !frames.at(-1)!.includes('GPT-6 Pro first'); i++) {
       tty.input.write('\x1b[B');
@@ -243,7 +240,7 @@ describe('interactive account picker', () => {
       session(40, 2), week(100, 12), astra('available', null), limit('GPT-6 Pro 5h', 'model', 50, 2),
     ]));
     const selectedId = 'chatgpt/' + prefix + suffix;
-    const picking = pickAccount(rows, new Set(), now, 'none', { ...tty.streams, selectedId });
+    const picking = open(tty, rows, { selectedId });
     const before = tty.screen();
     tty.input.write('\x1b[B');
     const after = tty.screen();
@@ -256,18 +253,14 @@ describe('interactive account picker', () => {
 
   it('can reopen on the same terminal with a long notice and two lines of contextual actions', async () => {
     const tty = terminal();
-    const first = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    const first = open(tty, accounts);
     tty.input.write('R');
     const choice = await first;
     tty.screen();
     tty.output.columns = 38;
     tty.output.rows = 8;
     const rows = [{ ...failed('claude', 'work', 'Login expired'), loginRequired: true as const }];
-    const resumed = pickAccount(rows, new Set(), now, 'none', {
-      ...tty.streams,
-      selectedId: choice?.id,
-      notice: 'Login failed. ' + 'x'.repeat(100),
-    });
+    const resumed = open(tty, rows, { selectedId: choice?.id, notice: 'Login failed. ' + 'x'.repeat(100) });
     const frame = tty.screen();
     tty.input.write('q');
     expect(await resumed).toBeNull();
@@ -279,11 +272,7 @@ describe('interactive account picker', () => {
 
   it('falls back to the recommendation when the previous selection is gone and clears feedback on movement', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', {
-      ...tty.streams,
-      selectedId: 'claude/removed',
-      notice: 'Refreshed',
-    });
+    const picking = open(tty, accounts, { selectedId: 'claude/removed', notice: 'Refreshed' });
     const initial = tty.screen();
     tty.input.write('\x1b[Br');
     expect(await picking).toEqual({ action: 'reauthorize', id: 'chatgpt/pro' });
@@ -294,7 +283,7 @@ describe('interactive account picker', () => {
 
   it.each(['q', 'Q', '\x1b', '\x03'])('cancels on %j and restores the terminal', async (key) => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, accounts);
     expect(tty.input.isRaw).toBe(true);
     tty.input.write(key);
     expect(await picking).toBeNull();
@@ -309,7 +298,7 @@ describe('interactive account picker', () => {
     const tty = terminal();
     tty.input.resume();
     tty.input.isRaw = true;
-    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, accounts);
     tty.input.end();
     expect(await picking).toBeNull();
     expect(tty.input.isRaw).toBe(true);
@@ -319,7 +308,7 @@ describe('interactive account picker', () => {
   it('keeps the selection visible on resize and ignores Enter while the list is hidden', async () => {
     const tty = terminal();
     const rows = Array.from({ length: 20 }, (_, i) => ok('claude', `account-${i}`, [week(10, 20 - i)]));
-    const picking = pickAccount(rows, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, rows);
     tty.screen();
     tty.output.columns = 20;
     tty.output.emit('resize');
@@ -343,7 +332,7 @@ describe('interactive account picker', () => {
     tty.output.rows = 12;
     tty.output.columns = 80;
     const tools = [{ id: 'claude' as const, installed: '2.1.330', latest: null, updateAvailable: false }];
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, tools });
+    const picking = open(tty, accounts, { tools });
     tty.screen();
     tty.input.write('\x1b[A');
     tty.screen();
@@ -362,7 +351,7 @@ describe('interactive account picker', () => {
   it('refuses redirected input before changing terminal mode', async () => {
     const tty = terminal();
     tty.input.isTTY = false;
-    await expect(pickAccount(accounts, new Set(), now, 'none', tty.streams)).rejects.toThrow('requires a terminal');
+    await expect(open(tty, accounts)).rejects.toThrow('requires a terminal');
     expect(tty.output.read()).toBeNull();
   });
 });
@@ -374,7 +363,7 @@ describe('adding an account', () => {
 
   it.each(['a', 'A'])('offers the services on %s and keeps the table', async (key) => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable });
+    const picking = open(tty, accounts, { addable });
     const before = tty.screen();
     tty.input.write(key);
     const menu = tty.screen();
@@ -388,14 +377,14 @@ describe('adding an account', () => {
 
   it.each([['+', 'claude'], ['ě', 'chatgpt'], ['š', 'grok']])('takes the unshifted Czech digit key %s', async (key, provider) => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable });
+    const picking = open(tty, accounts, { addable });
     tty.input.write('a' + key);
     expect(await picking).toMatchObject({ action: 'add', provider });
   });
 
   it('goes back to the table on Esc and ignores the other keys in the choice', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable, notice: 'Login failed' });
+    const picking = open(tty, accounts, { addable, notice: 'Login failed' });
     expect(tty.screen()).toContain('Login failed');
     tty.input.write('a49r\r\x1b[B');
     const menu = tty.screen();
@@ -410,21 +399,21 @@ describe('adding an account', () => {
 
   it.each(['q', '\x03'])('quits from the choice on %j', async (key) => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable });
+    const picking = open(tty, accounts, { addable });
     tty.input.write('a' + key);
     expect(await picking).toBeNull();
   });
 
   it('does not ask when there is only one service', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, addable: ['claude'] });
+    const picking = open(tty, accounts, { addable: ['claude'] });
     tty.input.write('a');
     expect(await picking).toEqual({ action: 'add', provider: 'claude', id: 'claude/work' });
   });
 
   it('has neither the key nor the hint without services', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, accounts);
     tty.input.write('a1\r');
     expect(await picking).toEqual({ action: 'switch', id: 'claude/work' });
     expect(tty.screen()).not.toContain('A Add');
@@ -436,10 +425,10 @@ describe('adding an account', () => {
       { id: 'claude' as const, installed: '2.1.330', latest: '2.1.341', updateAvailable: true },
     ];
     const live = {
-      intervalMs: 60_000, now: () => now, updatedAt: now, checkedAt: now,
+      intervalMs: 60_000, now: () => now,
       load: async () => { throw new Error('Unexpected load'); },
     };
-    const picking = pickAccount([], new Set(), now, 'none', { ...tty.streams, addable, tools, live });
+    const picking = open(tty, [], { addable, tools, live });
     const frame = tty.screen();
     tty.input.write('\r\x1b[Br\x1b[Aa3');
     expect(await picking).toEqual({ action: 'add', provider: 'grok' });
@@ -452,19 +441,19 @@ describe('adding an account', () => {
 
   it('closes at once when there is neither an account nor a service', async () => {
     const tty = terminal();
-    expect(await pickAccount([], new Set(), now, 'none', tty.streams)).toBeNull();
+    expect(await open(tty, [])).toBeNull();
     expect(tty.readOutput()).toBe('');
   });
 
   it('keeps one footer line on 80 columns, with the Space hint', async () => {
     const live = {
-      intervalMs: 60_000, now: () => now, updatedAt: now, checkedAt: now,
+      intervalMs: 60_000, now: () => now,
       load: async () => { throw new Error('Unexpected load'); },
     };
     for (const active of [new Set<string>(), new Set(['claude/work', 'chatgpt/pro', 'grok/main'])]) {
       const tty = terminal();
       tty.output.columns = 80;
-      const picking = pickAccount(accounts, active, now, 'none', { ...tty.streams, addable, live });
+      const picking = open(tty, accounts, { activeIds: active, addable, live });
       const frame = tty.screen();
       tty.input.write('q');
       await picking;
@@ -478,7 +467,7 @@ describe('adding an account', () => {
     tty.output.columns = 38;
     tty.output.rows = 8;
     const rows = [{ ...failed('claude', 'work', 'Login expired'), loginRequired: true as const }];
-    const picking = pickAccount(rows, new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/work', addable });
+    const picking = open(tty, rows, { selectedId: 'claude/work', addable });
     const controls = tty.screen();
     tty.input.write('a');
     const menu = tty.screen();
@@ -504,8 +493,8 @@ describe('adding an account', () => {
       const load = vi.fn<LiveRefresh['load']>(async () => ({
         usages: accounts, activeIds: new Set(), updatedAt: new Date(), checkedAt: new Date(),
       }));
-      const live = { intervalMs: 60_000, now: () => new Date(), updatedAt: now, checkedAt: now, load };
-      const picking = pickAccount([], new Set(), now, 'none', { ...tty.streams, addable, live });
+      const live = { intervalMs: 60_000, now: () => new Date(), load };
+      const picking = open(tty, [], { addable, live });
       tty.input.write('a');
       tty.screen();
       await vi.advanceTimersByTimeAsync(60_000);
@@ -523,9 +512,7 @@ describe('adding an account', () => {
 
 describe('live refresh', () => {
   type Load = LiveRefresh['load'];
-  const liveWith = (load: Load, overrides: Partial<LiveRefresh> = {}): LiveRefresh => ({
-    intervalMs: 60_000, now: () => new Date(), updatedAt: now, checkedAt: now, load, ...overrides,
-  });
+  const liveWith = (load: Load): LiveRefresh => ({ intervalMs: 60_000, now: () => new Date(), load });
   /** What a load returns when every row was fetched just now. */
   const loaded = (usages: AccountUsage[], overrides: Partial<PickerData> = {}): PickerData => ({
     usages, activeIds: new Set(), updatedAt: new Date(), checkedAt: new Date(), ...overrides,
@@ -546,7 +533,7 @@ describe('live refresh', () => {
   it('shows the age and the countdown, and a tick rewrites only that line', async () => {
     const tty = terminal();
     const load = vi.fn<Load>();
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     const first = tty.screen();
     await vi.advanceTimersByTimeAsync(1_000);
     const tick = tty.screen();
@@ -558,11 +545,24 @@ describe('live refresh', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [true, 0, /─ Refresh failed · data 0s old · retry in 1m 0s ─╮$/],
+    [false, 30_000, /─ Updated 30s ago · refresh in 1m 0s ─╮$/],
+  ])('trusts failed: %s over the age of the rows', async (failure, ageMs, status) => {
+    const tty = terminal();
+    const updatedAt = new Date(now.getTime() - ageMs);
+    const picking = open(tty, accounts, { failed: failure, updatedAt, live: liveWith(vi.fn<Load>()) });
+    const frame = tty.screen();
+    tty.input.write('q');
+    await picking;
+    expect(top(frame)).toMatch(status);
+  });
+
   it('loads again after the interval and shows the new limits', async () => {
     const tty = terminal();
     const pending = Promise.withResolvers<PickerData>();
     const load = vi.fn<Load>(() => pending.promise);
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await vi.advanceTimersByTimeAsync(59_000);
     expect(load).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
@@ -584,7 +584,7 @@ describe('live refresh', () => {
     const tty = terminal();
     const pending = Promise.withResolvers<PickerData>();
     const load = vi.fn<Load>(() => pending.promise);
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await settle();
     tty.input.write('  ');
     expect(load).toHaveBeenCalledOnce();
@@ -599,7 +599,7 @@ describe('live refresh', () => {
   it('ignores Space for two seconds after a load, so a held key does not flood the services', async () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded(accounts));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     tty.input.write(' ');
     await vi.advanceTimersByTimeAsync(1_999);
     tty.input.write(' ');
@@ -622,7 +622,7 @@ describe('live refresh', () => {
   it('tells the load whether Space or the timer asked for it', async () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded(accounts));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await vi.advanceTimersByTimeAsync(60_000);
     await vi.advanceTimersByTimeAsync(2_000);
     tty.input.write(' ');
@@ -635,8 +635,8 @@ describe('live refresh', () => {
   it('drops the failure it opened with once a load succeeds', async () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded(accounts));
-    const live = { ...liveWith(load), failure: 'Could not refresh claude/work: Claude usage HTTP 429' };
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live });
+    const failure = 'Could not refresh claude/work: Claude usage HTTP 429';
+    const picking = open(tty, accounts, { failure, live: liveWith(load) });
     expect(tty.screen()).toContain('Could not refresh claude/work');
     await vi.advanceTimersByTimeAsync(60_000);
     tty.output.emit('resize');
@@ -649,7 +649,7 @@ describe('live refresh', () => {
   it('ignores Space for two seconds after a failed load too', async () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded(accounts, { updatedAt: now, failure: 'Could not refresh claude/work: Timed out' }));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await settle();
     tty.input.write(' ');
     await vi.advanceTimersByTimeAsync(0);
@@ -669,7 +669,7 @@ describe('live refresh', () => {
     const before = [ok('claude', 'first', [week(15, 2)]), ok('claude', 'later', [week(10, 6)])];
     const after = [ok('claude', 'first', [week(15, 12)]), ok('claude', 'later', [week(10, 6)])];
     const load = vi.fn<Load>(async () => loaded(after));
-    const picking = pickAccount(before, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, before, { live: liveWith(load) });
     const initial = tty.screen();
     await settle();
     tty.input.write(' ');
@@ -685,7 +685,7 @@ describe('live refresh', () => {
   it('falls back to the recommendation when the selected account is gone', async () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded(accounts.filter((row) => row.account.label !== 'personal')));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, selectedId: 'claude/personal', live: liveWith(load) });
+    const picking = open(tty, accounts, { selectedId: 'claude/personal', live: liveWith(load) });
     const initial = tty.screen();
     await settle();
     tty.input.write(' ');
@@ -699,7 +699,7 @@ describe('live refresh', () => {
   it('survives a load that returns no account at all', async () => {
     const tty = terminal();
     const load = vi.fn<Load>(async () => loaded([]));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await settle();
     tty.input.write(' ');
     await vi.advanceTimersByTimeAsync(0);
@@ -719,7 +719,7 @@ describe('live refresh', () => {
     const load = vi.fn<Load>()
       .mockImplementationOnce(async () => loaded(accounts, { updatedAt: now, failure }))
       .mockImplementationOnce(async () => loaded(accounts));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await vi.advanceTimersByTimeAsync(60_000);
     tty.output.emit('resize');
     const failed = tty.readOutput();
@@ -747,7 +747,7 @@ describe('live refresh', () => {
     const load = vi.fn<Load>()
       .mockImplementationOnce(async () => loaded(accounts, { updatedAt: now, failure: 'Could not refresh claude/work: Timed out' }))
       .mockImplementationOnce(async () => loaded(accounts));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, notice: 'Reauthorized', live: liveWith(load) });
+    const picking = open(tty, accounts, { notice: 'Reauthorized', live: liveWith(load) });
     const opened = tty.screen();
     await vi.advanceTimersByTimeAsync(120_000);
     tty.output.emit('resize');
@@ -761,7 +761,7 @@ describe('live refresh', () => {
   it('treats a rejected load as a failed one and tries again an interval later', async () => {
     const tty = terminal();
     const load = vi.fn<Load>().mockRejectedValueOnce(new Error('boom')).mockImplementation(async () => loaded(accounts));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await vi.advanceTimersByTimeAsync(60_000);
     tty.output.emit('resize');
     const failed = tty.screen();
@@ -781,7 +781,7 @@ describe('live refresh', () => {
     const tty = terminal();
     const pending = Promise.withResolvers<PickerData>();
     const load = vi.fn<Load>(() => pending.promise);
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     await settle();
     tty.input.write(' ');
     const signal = load.mock.calls[0]![0];
@@ -799,7 +799,7 @@ describe('live refresh', () => {
   it('writes nothing on a tick while the screen is too small or the top border is out of view', async () => {
     const small = terminal();
     small.output.columns = 20;
-    const hidden = pickAccount(accounts, new Set(), now, 'none', { ...small.streams, live: liveWith(vi.fn<Load>()) });
+    const hidden = open(small, accounts, { live: liveWith(vi.fn<Load>()) });
     expect(small.screen()).toContain('Enlarge terminal');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(small.readOutput()).toBe('');
@@ -810,7 +810,7 @@ describe('live refresh', () => {
     short.output.columns = 50;
     short.output.rows = 8;
     const rows = Array.from({ length: 20 }, (_, i) => ok('claude', `account-${i}`, [week(10, 20 - i)]));
-    const scrolled = pickAccount(rows, new Set(), now, 'none', { ...short.streams, live: liveWith(vi.fn<Load>()) });
+    const scrolled = open(short, rows, { live: liveWith(vi.fn<Load>()) });
     short.input.write('\x1b[A');
     expect(short.screen().split('\n').at(-3)).not.toContain('Use now');
     await vi.advanceTimersByTimeAsync(5_000);
@@ -823,9 +823,7 @@ describe('live refresh', () => {
     const tty = terminal();
     const stale = new Date(now.getTime() - 3 * 3_600_000);
     const load = vi.fn<Load>(() => new Promise(() => undefined));
-    const picking = pickAccount(accounts, new Set(), now, 'none', {
-      ...tty.streams, live: liveWith(load, { updatedAt: stale, checkedAt: stale }),
-    });
+    const picking = open(tty, accounts, { updatedAt: stale, checkedAt: stale, live: liveWith(load) });
     const opened = tty.screen();
     await vi.advanceTimersByTimeAsync(5_000);
     tty.input.write('q');
@@ -839,7 +837,7 @@ describe('live refresh', () => {
     const tty = terminal();
     tty.output.columns = 38;
     const load = vi.fn<Load>(() => new Promise(() => undefined));
-    const picking = pickAccount(accounts, new Set(), now, 'none', { ...tty.streams, live: liveWith(load) });
+    const picking = open(tty, accounts, { live: liveWith(load) });
     const frame = tty.screen();
     await settle();
     tty.input.write(' q');
@@ -851,7 +849,7 @@ describe('live refresh', () => {
 
   it('starts no timer and ignores Space without the live option', async () => {
     const tty = terminal();
-    const picking = pickAccount(accounts, new Set(), now, 'none', tty.streams);
+    const picking = open(tty, accounts);
     const frame = tty.screen();
     tty.input.write(' ');
     expect(vi.getTimerCount()).toBe(0);

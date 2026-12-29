@@ -96,6 +96,7 @@ describe('a failed Grok CLI request', () => {
 
   it.each([
     [403, 'Unavailable (blocked)'],
+    [429, 'Grok usage HTTP 429'],
     [502, 'Grok usage HTTP 502'],
   ])('HTTP %i with an HTML page: %s', async (status, expected) => {
     expect(await row(htmlPage(status))).toBe(expected);

@@ -11,7 +11,7 @@ import {
   type Limit,
   type UsageSnapshot,
 } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, checkResponse } from './parsing.ts';
 
 // The signed-in `grok` CLI already has a session in ~/.grok/auth.json. Its /usage screen reads
 // GET {proxy}/billing?format=credits. aiu only sends that access token. It never refreshes it and
@@ -245,7 +245,7 @@ async function fetchUsage(token: string, deps: GrokCliDeps): Promise<UsageSnapsh
     ...(version ? { 'x-grok-client-version': version } : {}),
   };
   const billing = await deps.fetch(`${base}/billing?format=credits`, { headers, signal });
-  checkResponse(billing);
+  checkResponse(billing, { what: 'Grok usage', expiredOn: [401, 403], expired: 'Grok rejected the login', cloudflare: true });
   const snapshot = parseGrokCliBilling(await readJson(billing));
   const settings = await deps.fetch(`${base}/settings`, { headers, signal }).catch(() => null);
   if (settings?.ok) {
@@ -261,16 +261,6 @@ async function readJson(response: Response): Promise<unknown> {
   } catch {
     throw new Error('Unexpected Grok usage response');
   }
-}
-
-function checkResponse(response: Response): void {
-  if (response.ok) return;
-  const contentType = response.headers.get('content-type') ?? '';
-  if ((contentType.includes('text/html') && response.status < 500) || response.headers.has('cf-mitigated')) {
-    throw new BlockedError(`Grok usage blocked by Cloudflare (HTTP ${response.status})`);
-  }
-  if (response.status === 401 || response.status === 403) throw new AuthExpiredError('Grok rejected the login');
-  throw new Error(`Grok usage HTTP ${response.status}`);
 }
 
 function isEnoent(error: unknown): boolean {

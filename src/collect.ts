@@ -12,6 +12,8 @@ import {
 } from './types.ts';
 import type { CacheEntry, UsageCache } from './usageCache.ts';
 
+/** How long to wait for an answer about limits. */
+export const FETCH_TIMEOUT_MS = 10_000;
 /** Below the picker's refresh interval, so a single picker still loads on every tick. */
 const CACHE_MAX_AGE_MS = 55_000;
 /** Older limits are not worth showing when newer ones cannot be loaded. */

@@ -24,6 +24,19 @@ export interface LoginDeps {
 const INVALID_LABEL =
   'Invalid label: use up to 64 lowercase letters, digits or "-_.@+" (e.g. "personal" or an e-mail), starting with a letter or digit.';
 
+/** Whether the user signed in with the e-mail of this account. */
+const hasEmailOf = (account: Account, { identity }: LoginResult<unknown>): boolean =>
+  identity !== undefined && identity.toLowerCase() === accountEmail(account);
+
+/** Whether the login is for the subscription stored under this id. Without a stored login any will do. */
+async function continuesSubscription(
+  deps: LoginDeps, provider: Provider<unknown>, id: string, result: LoginResult<unknown>,
+): Promise<boolean> {
+  if (!provider.sameSubscription) return true;
+  const previous = await deps.loadCredentials(id);
+  return previous === null || provider.sameSubscription(previous, result.credentials);
+}
+
 /**
  * The label for a login without --name: the known account with the same e-mail (a re-login),
  * otherwise the e-mail itself, lowercased like every label.
@@ -131,12 +144,13 @@ async function labelConflict(
   const existing = (await deps.listAccounts()).find((account) => accountId(account) === id);
   if (!existing) return undefined;
   if (!result?.identity) return `${id} already exists`;
-  const owner = accountEmail(existing);
-  if (owner !== result.identity.toLowerCase()) return `${id} already exists${owner ? ` for ${owner}` : ''}`;
-  if (!provider.sameSubscription) return undefined;
-  const previous = await deps.loadCredentials(id);
-  if (previous === null || provider.sameSubscription(previous, result.credentials)) return undefined;
-  return `${id} is a different subscription with the same e-mail`;
+  if (!hasEmailOf(existing, result)) {
+    const owner = accountEmail(existing);
+    return `${id} already exists${owner ? ` for ${owner}` : ''}`;
+  }
+  return await continuesSubscription(deps, provider, id, result)
+    ? undefined
+    : `${id} is a different subscription with the same e-mail`;
 }
 
 /** The e-mail of the login, unless that account is already here: then the user decides what to do. */
@@ -215,7 +229,7 @@ async function reauthorize(deps: LoginDeps, account: Account) {
       throw new Error('Login failed or cancelled. Saved login unchanged.');
     });
     signal.throwIfAborted();
-    if (result.identity?.toLowerCase() !== email) {
+    if (!hasEmailOf(account, result)) {
       throw new Error(`Login did not match ${email}. Saved login unchanged.`);
     }
     const snapshot = await provider.fetchUsage(
@@ -227,11 +241,8 @@ async function reauthorize(deps: LoginDeps, account: Account) {
     await deps.lock(lockName(id), async () => {
       const matches = matchingAccounts(await deps.listAccounts(), account.provider, email);
       if (matches.length !== 1 || accountId(matches[0]!) !== id) throw new Error('Account changed while signing in. Reopen aiu.');
-      if (provider.sameSubscription) {
-        const previous = await deps.loadCredentials(id);
-        if (previous !== null && !provider.sameSubscription(previous, result.credentials)) {
-          throw new Error('Different subscription. Saved login unchanged.');
-        }
+      if (!await continuesSubscription(deps, provider, id, result)) {
+        throw new Error('Different subscription. Saved login unchanged.');
       }
       signal.throwIfAborted();
       await deps.saveCredentials(id, result.credentials).catch(() => {

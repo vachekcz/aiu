@@ -115,8 +115,9 @@ function credentialsFrom(tokens: Record<string, unknown>, previousRefreshToken?:
   const accessToken = asString(tokens.access_token);
   const refreshToken = asString(tokens.refresh_token) ?? previousRefreshToken;
   const expiresIn = asNumber(tokens.expires_in);
-  if (!accessToken || !refreshToken || expiresIn === null) throw new Error('Unexpected Claude token response');
-  return { accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000 };
+  if (!accessToken || !refreshToken) throw new Error('Unexpected Claude token response');
+  // An unknown expiry counts as expired: the next run refreshes the token instead of losing it now.
+  return { accessToken, refreshToken, expiresAt: expiresIn === null ? 0 : Date.now() + expiresIn * 1000 };
 }
 
 export const claudeProvider: Provider<ClaudeCredentials> = {

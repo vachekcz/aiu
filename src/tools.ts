@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { configDir } from './store/accounts.ts';
+import { configDir } from './store/configDir.ts';
 import { writeJsonFile } from './store/jsonFile.ts';
 
 /** The CLI tools that belong to the subscriptions, in display order. */

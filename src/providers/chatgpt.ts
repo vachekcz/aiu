@@ -101,29 +101,27 @@ async function requestTokens(init: {
   return asRecord(await readJson(response, 'ChatGPT token')) ?? {};
 }
 
-function jwtExpiry(token: string): number | null {
+/** No claims for an unreadable token: it must not stop a rotated refresh token from being saved. */
+function claimsFrom(token: string | null): Record<string, unknown> {
   try {
-    return asNumber(decodeJwtPayload(token).exp);
+    return token ? decodeJwtPayload(token) : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
+/** An unknown expiry counts as expired, so the next run refreshes the token. */
 function expiresAtFrom(accessToken: string, expiresIn: number | null): number {
-  const exp = jwtExpiry(accessToken);
+  const exp = asNumber(claimsFrom(accessToken).exp);
   if (exp !== null) return exp * 1000;
-  if (expiresIn !== null) return Date.now() + expiresIn * 1000;
-  throw new Error('Cannot determine ChatGPT token expiry');
+  return expiresIn === null ? 0 : Date.now() + expiresIn * 1000;
 }
 
 function credentialsFrom(tokens: Record<string, unknown>, previous?: ChatGptCredentials): ChatGptCredentials {
   const accessToken = asString(tokens.access_token);
   const refreshToken = asString(tokens.refresh_token) ?? previous?.refreshToken;
-  const idToken = asString(tokens.id_token);
-  const claimAccountId = idToken
-    ? asString(asRecord(decodeJwtPayload(idToken)[AUTH_CLAIM])?.chatgpt_account_id)
-    : null;
-  const accountId = claimAccountId ?? previous?.accountId;
+  const claims = claimsFrom(asString(tokens.id_token));
+  const accountId = asString(asRecord(claims[AUTH_CLAIM])?.chatgpt_account_id) || previous?.accountId;
   if (!accessToken || !refreshToken || !accountId) throw new Error('Unexpected ChatGPT token response');
   return { accessToken, refreshToken, accountId, expiresAt: expiresAtFrom(accessToken, asNumber(tokens.expires_in)) };
 }

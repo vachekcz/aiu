@@ -1,6 +1,6 @@
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { configDir } from './store/accounts.ts';
+import { configDir } from './store/configDir.ts';
 import { writeJsonFile } from './store/jsonFile.ts';
 import type { UsageSnapshot } from './types.ts';
 

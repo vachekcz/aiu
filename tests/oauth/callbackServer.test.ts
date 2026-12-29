@@ -1,9 +1,9 @@
 import { getEventListeners } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import { waitForOAuthCallback } from '../../src/oauth/callbackServer.ts';
-import { httpGet } from '../helpers/http.ts';
+import { freePort, httpGet } from '../helpers/http.ts';
 
-const PORT = 14555;
+const PORT = await freePort();
 
 const options = { port: PORT, path: '/auth/callback', expectedState: 'st', timeoutMs: 5000 };
 

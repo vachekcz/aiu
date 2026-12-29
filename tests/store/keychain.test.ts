@@ -8,6 +8,8 @@ const SERVICE = 'ai-usage-test';
 const RUN = randomBytes(4).toString('hex');
 const ACCOUNT = `test/probe-${RUN}`;
 const EMAIL_ACCOUNT = `test/me+${RUN}@example.com`;
+/** One test and its cleanup start `security` up to 17 times, which takes seconds on a busy machine. */
+const TIMEOUT_MS = 60_000;
 
 const itemExists = (item: string): boolean => {
   try {
@@ -18,7 +20,7 @@ const itemExists = (item: string): boolean => {
   }
 };
 
-describe('keychain store (real macOS Keychain)', () => {
+describe('keychain store (real macOS Keychain)', { timeout: TIMEOUT_MS }, () => {
   beforeAll(() => {
     process.env.AI_USAGE_KEYCHAIN_SERVICE = SERVICE;
   });
@@ -26,7 +28,7 @@ describe('keychain store (real macOS Keychain)', () => {
   afterEach(async () => {
     await deleteSecret(ACCOUNT);
     await deleteSecret(EMAIL_ACCOUNT);
-  });
+  }, TIMEOUT_MS);
 
   it('round-trips a short JSON value', async () => {
     const value = JSON.stringify({ accessToken: 'abc', refreshToken: 'def', expiresAt: 1 });

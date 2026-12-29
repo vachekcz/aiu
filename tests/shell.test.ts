@@ -3,9 +3,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { applyHome, quoteProfilePath, SHELL_INIT } from '../src/shell.ts';
+import { SHELL_COMMAND_TIMEOUT_MS, SHELL_TEST_TIMEOUT_MS } from './helpers/shell.ts';
 import { tempDir } from './helpers/tempDir.ts';
 
-describe('shell integration', () => {
+describe('shell integration', { timeout: SHELL_TEST_TIMEOUT_MS }, () => {
   it.each(['/bin/zsh', '/bin/bash'])('applies only the approved variables in %s without evaluating paths', async (shell) => {
     const dir = await tempDir();
     const path = "/profile with spaces/'$(echo injected)";
@@ -34,6 +35,7 @@ esac
       env: { PATH: dir, HOME: dir, PROFILE_PATH: path, CLAUDE_CONFIG_DIR: '/before', CODEX_HOME: '/old', GROK_HOME: '/grok' },
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: SHELL_COMMAND_TIMEOUT_MS,
     });
     expect(output).toBe(`GROK_HOME=/wrong\n1 ${path} unset /grok ${dir}\n/before\nplain accounts\n`);
   });
@@ -64,7 +66,7 @@ fi
       env: { PATH: dir, HOME: dir, CODEX_HOME: '/base' },
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 3000,
+      timeout: SHELL_COMMAND_TIMEOUT_MS,
     });
     expect(output.replaceAll('\r', '')).toContain(
       'picked\n/base/work\nprinted --print\nprinted -p\nprinted --json\nprinted default\nprinted default\n/base/work\n',
@@ -77,7 +79,7 @@ fi
       function grok { echo "$GROK_HOME"; }
       GROK_HOME=${quoteProfilePath(home)} grok login
       echo "$GROK_HOME"
-    `], { encoding: 'utf8', env: { GROK_HOME: '/current' } });
+    `], { encoding: 'utf8', env: { GROK_HOME: '/current' }, timeout: SHELL_COMMAND_TIMEOUT_MS });
     expect(output).toBe(`${home}\n/current\n`);
     expect(() => quoteProfilePath('/bad\npath')).toThrow('Invalid CLI profile path');
   });

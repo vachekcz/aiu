@@ -19,7 +19,7 @@ const TICK_MS = 1_000;
 /** A held Space repeats many times a second. Limits this fresh would not differ, so spare the services. */
 const MIN_RELOAD_GAP_MS = 2_000;
 
-/** What a load returns: the rows to show and how fresh they are. */
+/** What the picker opens with and what a load returns: the rows to show and how fresh they are. */
 export interface PickerData {
   usages: AccountUsage[];
   activeIds: ReadonlySet<string>;
@@ -30,7 +30,7 @@ export interface PickerData {
   checkedAt: Date;
   /** Whether the rows are older than the provider would give now. Unset: rows older than the request are. */
   failed?: boolean;
-  /** Why some rows were left alone; shown once above the controls. */
+  /** Why some rows were left alone; shown once above the controls. The next successful load takes it away. */
   failure?: string;
 }
 
@@ -38,11 +38,6 @@ export interface PickerData {
 export interface LiveRefresh {
   intervalMs: number;
   now: () => Date;
-  updatedAt: Date;
-  checkedAt: Date;
-  failed?: boolean;
-  /** Why the rows it opens with are old; the next successful load takes it away. */
-  failure?: string;
   /** Must not reject. The signal aborts when the picker closes; the result is then ignored. `manual` is Space. */
   load: (signal: AbortSignal, manual?: boolean) => Promise<PickerData>;
 }
@@ -53,7 +48,6 @@ interface PickerOptions {
   tools?: ToolStatus[];
   selectedId?: string;
   notice?: string;
-  manualLogins?: ReadonlyMap<string, string>;
   live?: LiveRefresh;
   /** Services A can add an account for. With any, the picker also opens without accounts. */
   addable?: readonly ProviderId[];
@@ -109,15 +103,11 @@ function serviceChoice(services: readonly ProviderId[], width: number): string[]
 
 /** Resume after reauthorization, otherwise preselect a recommendation or wait for an arrow key. */
 export async function pickAccount(
-  usages: AccountUsage[],
-  activeIds: ReadonlySet<string>,
+  data: PickerData,
   now: Date,
   color: ColorMode,
-  { input = process.stdin, output = process.stdout, tools, selectedId, notice, manualLogins, live, addable = [] }: PickerOptions = {},
+  { input = process.stdin, output = process.stdout, tools, selectedId, notice, live, addable = [] }: PickerOptions = {},
 ): Promise<PickerAction | null> {
-  let data: PickerData = {
-    usages, activeIds, manualLogins, updatedAt: live?.updatedAt ?? now, checkedAt: live?.checkedAt ?? now, failed: live?.failed,
-  };
   const columns = () => (output.columns || 80) - 1;
   let width = columns();
   /** Everything the frame derives from the data: rebuilt when the data, the width or the time changes. */
@@ -151,8 +141,8 @@ export async function pickAccount(
     selected = kept >= 0 ? kept : view.initial;
   };
 
-  let message = clean(notice ?? live?.failure ?? '');
-  let messageFromLoad = !notice && !!live?.failure;
+  let message = clean(notice ?? data.failure ?? '');
+  let messageFromLoad = !notice && !!data.failure;
   const clearMessage = () => {
     message = '';
     messageFromLoad = false;

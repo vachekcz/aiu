@@ -30,7 +30,7 @@ A required level has a gate in CI. A check that runs only on a laptop does not c
 | Integration (API + DB) | no | no server and no database | | |
 | E2E (Playwright) | no | no UI | | |
 | Migration check | no | no schema | | |
-| Dependency audit | yes | production dependencies; there are none yet, so it passes without checking anything until the first one is added | Typecheck | `pnpm audit --prod` |
+| Dependency audit | yes | production dependencies and the pnpm version pinned in `packageManager`; there are no production dependencies yet, so today it checks only pnpm | Typecheck | `pnpm audit --prod` |
 | Doc links | yes | Markdown under `docs/` | Doc links | `pnpm run docs:links` |
 | Smoke after deploy | no | no production deploy | | |
 | Visual check | no | README images are regenerated and asserted by a unit test | Unit Tests | `pnpm run docs:examples` |

@@ -170,8 +170,9 @@ too, see [Switch CLI profiles](#switch-cli-profiles). For Claude and ChatGPT, `a
 limits before saving the login under the existing label. For ChatGPT it also checks
 the subscription ID when available.
 
-A browser signed in to claude.ai offers only the account it uses. To renew a Claude usage login, `aiu` therefore
-does not open the browser but copies a sign-in link with the e-mail filled in. Close any private windows, because
+A browser signed in to claude.ai offers only the account it uses. When you renew a Claude usage login with **R** or
+**Enter**, `aiu` therefore does not open the browser but copies a sign-in link with the e-mail filled in
+(`aiu login claude` still opens it). Close any private windows, because
 they may share a session, and paste the link into a new one. If claude.ai e-mails you a link, open it in that
 window too. When your browser already uses the right account, open the printed link directly instead. If **Enter**
 then has to sign in to the CLI profile as well, `claude auth login` opens your usual browser.

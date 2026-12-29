@@ -1,10 +1,12 @@
 import type { AccountAction, pickAccount, PickerData } from './picker.ts';
-import { findProfile, type ProfileDeps } from './profiles.ts';
+import { findProfile, signedInProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
 import { formatElapsed, type ColorMode } from './render.ts';
 import type { applyHome } from './shell.ts';
 import { resolveProviderId, type ToolStatus } from './tools.ts';
-import { accountId, LABEL_PATTERN, needsLogin, type Account, type AccountUsage, type ProviderId } from './types.ts';
+import {
+  accountId, LABEL_PATTERN, needsLogin, switchesWithoutUsageLogin, type Account, type AccountUsage, type ProviderId,
+} from './types.ts';
 
 export interface SwitchDeps {
   profiles: ProfileDeps;
@@ -126,8 +128,13 @@ async function selectAccount(
   let target = usages.find((usage) => accountId(usage.account) === id);
   if (!target) throw new Error(`No such account: ${id}`);
   const { account } = target;
-  if (action === 'reauthorize' || needsLogin(target)) {
-    const manual = manualLogins.get(id);
+  const accounts = usages.map((usage) => usage.account);
+  const manual = manualLogins.get(id);
+  const signedIn = action === 'switch' && needsLogin(target) && !manual && switchesWithoutUsageLogin(target, activeIds.has(id))
+    ? await signedInProfile(account, accounts, deps.profiles)
+    : null;
+  if (signedIn) deps.err(`${id}: no limits until you renew its usage login with R in the picker.`);
+  else if (action === 'reauthorize' || needsLogin(target)) {
     if (manual && mode === 'picker') {
       deps.out(`Run this command to sign in again to ${id}.\n  ${manual}`);
       return 'manual';
@@ -148,9 +155,8 @@ async function selectAccount(
     deps.out(`✓ ${id} is already active${remaining(target)}`);
     return 'active';
   }
-  const accounts = usages.map((usage) => usage.account);
   const current = accounts.find((item) => item.provider === account.provider && activeIds.has(accountId(item)));
-  const home = await findProfile(account, accounts, deps.profiles, allowLogin, deps.out);
+  const home = signedIn ? signedIn.path : await findProfile(account, accounts, deps.profiles, allowLogin, deps.out);
   if (!deps.apply(account.provider, home, deps.out)) {
     deps.out(`Selected ${id}. The current shell has not changed.`);
     return 'unapplied';

@@ -4,7 +4,7 @@ import type { ReadStream, WriteStream } from 'node:tty';
 import { stripVTControlCharacters } from 'node:util';
 import { layoutOverview, PROVIDER_NAMES, renderPicker, type ColorMode, type RefreshStatus } from './render.ts';
 import type { ToolStatus } from './tools.ts';
-import { accountId, needsLogin, type AccountUsage, type ProviderId } from './types.ts';
+import { accountId, needsLogin, switchesWithoutUsageLogin, type AccountUsage, type ProviderId } from './types.ts';
 
 const OPEN = '\x1b[?1049h\x1b[?25l';
 const CLOSE = '\x1b[0m\x1b[?25h\x1b[?1049l';
@@ -85,8 +85,12 @@ function controls(usage: AccountUsage | undefined, { empty, active, manualLogin,
   const finish = (line: string) => line + (live && line.length + REFRESH.length + QUIT.length <= width ? REFRESH : '') + QUIT;
   const add = canAdd ? ADD : '';
   if (!usage) return [finish((empty ? '' : MOVE) + add)];
-  const login = manualLogin ? '  Enter Show login command' : RENEW_AND_SWITCH;
-  const left = MOVE + (needsLogin(usage) ? login : active ? '  ✓ Already active' : '  Enter Switch');
+  const enter = () => {
+    if (!needsLogin(usage)) return active ? '  ✓ Already active' : '  Enter Switch';
+    if (manualLogin) return '  Enter Show login command';
+    return switchesWithoutUsageLogin(usage, active) ? '  Enter Switch' : RENEW_AND_SWITCH;
+  };
+  const left = MOVE + enter();
   const actions = (manualLogin ? '' : '  R Reauthorize') + add;
   if (left.length + actions.length + QUIT.length > width) return [left, finish(actions)];
   return [finish(left + actions)];

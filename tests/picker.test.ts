@@ -153,6 +153,21 @@ describe('interactive account picker', () => {
     expect(text).toContain('Try again\n  ↑↓ Move  Enter Reauthorize & switch  R Reauthorize');
   });
 
+  it.each([
+    ['claude', false, '  Enter Switch  R Reauthorize'],
+    ['claude', true, '  Enter Reauthorize & switch  R Reauthorize'],
+    ['chatgpt', false, '  Enter Reauthorize & switch  R Reauthorize'],
+  ] as const)('says what Enter does on an expired %s account (active: %s)', async (provider, active, controls) => {
+    const tty = terminal();
+    const id = `${provider}/work`;
+    const rows = [{ ...failed(provider, 'work', 'Login expired'), loginRequired: true as const }];
+    const picking = open(tty, rows, { activeIds: new Set(active ? [id] : []), selectedId: id });
+    const frame = tty.screen();
+    tty.input.write('q');
+    await picking;
+    expect(frame).toContain(`↑↓ Move${controls}`);
+  });
+
   it('offers the native Grok login and ignores R on a CLI-only account', async () => {
     const tty = terminal();
     const rows = [{ ...failed('grok', 'cli', 'Login expired'), loginRequired: true as const }, ...accounts];
@@ -186,13 +201,13 @@ describe('interactive account picker', () => {
     const tty = terminal();
     tty.output.columns = 38;
     const row = {
-      ...failed('claude', 'team@example.com', 'Login expired', 'aiu login claude --name team@example.com'),
+      ...failed('chatgpt', 'team@example.com', 'Login expired', 'aiu login chatgpt --name team@example.com'),
       loginRequired: true as const,
     };
-    const picking = open(tty, [row], { selectedId: 'claude/team@example.com' });
+    const picking = open(tty, [row], { selectedId: 'chatgpt/team@example.com' });
     const frame = tty.screen();
     tty.input.write('r');
-    expect(await picking).toEqual({ action: 'reauthorize', id: 'claude/team@example.com' });
+    expect(await picking).toEqual({ action: 'reauthorize', id: 'chatgpt/team@example.com' });
     expect(frame).toContain('aiu -p');
     expect(frame).not.toContain('aiu log');
     expect(frame).toContain('Enter Reauthorize & switch');
@@ -253,18 +268,18 @@ describe('interactive account picker', () => {
 
   it('can reopen on the same terminal with a long notice and two lines of contextual actions', async () => {
     const tty = terminal();
-    const first = open(tty, accounts);
+    const first = open(tty, accounts, { selectedId: 'chatgpt/pro' });
     tty.input.write('R');
     const choice = await first;
     tty.screen();
     tty.output.columns = 38;
     tty.output.rows = 8;
-    const rows = [{ ...failed('claude', 'work', 'Login expired'), loginRequired: true as const }];
+    const rows = [{ ...failed('chatgpt', 'pro', 'Login expired'), loginRequired: true as const }];
     const resumed = open(tty, rows, { selectedId: choice?.id, notice: 'Login failed. ' + 'x'.repeat(100) });
     const frame = tty.screen();
     tty.input.write('q');
     expect(await resumed).toBeNull();
-    expect(frame).toContain('❯ ! work');
+    expect(frame).toContain('❯ ! pro');
     expect(frame).toContain('…\n  ↑↓ Move  Enter Reauthorize & switch\n  R Reauthorize  Q Quit');
     expect(frame.split('\n').length).toBeLessThanOrEqual(8);
     expect(frame.split('\n').every((line) => line.length < 38)).toBe(true);
@@ -466,8 +481,8 @@ describe('adding an account', () => {
     const tty = terminal();
     tty.output.columns = 38;
     tty.output.rows = 8;
-    const rows = [{ ...failed('claude', 'work', 'Login expired'), loginRequired: true as const }];
-    const picking = open(tty, rows, { selectedId: 'claude/work', addable });
+    const rows = [{ ...failed('chatgpt', 'work', 'Login expired'), loginRequired: true as const }];
+    const picking = open(tty, rows, { selectedId: 'chatgpt/work', addable });
     const controls = tty.screen();
     tty.input.write('a');
     const menu = tty.screen();

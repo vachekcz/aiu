@@ -183,9 +183,18 @@ async function ensureCodexKeyring(home: string): Promise<void> {
   }
 }
 
-export async function findProfile(
-  account: Account, accounts: Account[], profiles: ProfileDeps, allowLogin: boolean, print: (message: string) => void,
-): Promise<string | undefined> {
+const signedInAs = async (profiles: ProfileDeps, provider: ProviderId, home: string | undefined) =>
+  (await profiles.email(provider, home))?.toLowerCase();
+
+interface ProfileSearch {
+  email: string;
+  /** Where `aiu` keeps its own profile of the account. */
+  home: string;
+  /** A profile already signed in to the account. Its path is undefined for the tool's default one. */
+  signedIn: { path: string | undefined } | null;
+}
+
+async function searchProfiles(account: Account, accounts: Account[], profiles: ProfileDeps): Promise<ProfileSearch> {
   const { provider, label } = account;
   if (provider === 'grok' && process.env.GROK_CLI_CHAT_PROXY_BASE_URL?.trim()) {
     throw new Error('Unset GROK_CLI_CHAT_PROXY_BASE_URL before switching Grok accounts.');
@@ -206,20 +215,35 @@ export async function findProfile(
   if (provider === 'claude') for (const path of await claudeHomes(email)) candidates.add(path);
   if (provider === 'grok') for (const path of await grokHomes()) candidates.add(path);
 
-  const signedInAs = async (path?: string) => (await profiles.email(provider, path))?.toLowerCase();
   let conflict = false;
   for (const path of candidates) {
     if (path === currentHome(provider)) continue;
-    const identity = await signedInAs(path);
-    if (identity === email) return path;
+    const identity = await signedInAs(profiles, provider, path);
+    if (identity === email) return { email, home, signedIn: { path } };
     if (path === home && identity) conflict = true;
   }
   if (conflict) throw new Error('This CLI profile belongs to a different account. Add the account under another label.');
+  return { email, home, signedIn: null };
+}
+
+/** The profile a switch can use without any login, or null. */
+export async function signedInProfile(
+  account: Account, accounts: Account[], profiles: ProfileDeps,
+): Promise<ProfileSearch['signedIn']> {
+  return (await searchProfiles(account, accounts, profiles)).signedIn;
+}
+
+export async function findProfile(
+  account: Account, accounts: Account[], profiles: ProfileDeps, allowLogin: boolean, print: (message: string) => void,
+): Promise<string | undefined> {
+  const { provider } = account;
+  const { email, home, signedIn } = await searchProfiles(account, accounts, profiles);
+  if (signedIn) return signedIn.path;
   if (!allowLogin) throw new Error(`No signed-in profile. Run in a terminal: aiu switch ${accountId(account)}`);
   await prepareLoginHome(provider, home);
   if (provider === 'chatgpt') await ensureCodexKeyring(home);
   print(`Sign in to ${email} in a separate CLI profile. Your current profile stays signed in.`);
   await profiles.login(provider, home, email);
-  if (await signedInAs(home) !== email) throw new Error('Could not verify the selected login. Current profile unchanged.');
+  if (await signedInAs(profiles, provider, home) !== email) throw new Error('Could not verify the selected login. Current profile unchanged.');
   return home;
 }

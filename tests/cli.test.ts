@@ -721,6 +721,11 @@ describe('aiu switch', () => {
 
   afterEach(() => { vi.unstubAllEnvs(); });
 
+  /** Only the current Claude profile stays signed in, so claude/other needs the CLI's own login too. */
+  const signOutOther = () => {
+    options.profiles!.email = async (service, home) => (service === 'claude' && home === undefined ? 'me@example.com' : null);
+  };
+
   it.each([undefined, 'switch'])('passes active identities and only applies the selected profile (args: %s)', async (command) => {
     pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
     toolVersions.claude = '2.1.330 (Claude Code)';
@@ -771,8 +776,25 @@ describe('aiu switch', () => {
     expect(options.profiles!.login).not.toHaveBeenCalled();
   });
 
-  it('reauthorizes an expired login before switching and reports the new limits', async () => {
+  it('switches to a signed-in Claude profile without renewing the expired usage login', async () => {
+    credentials.delete('claude/other');
+    const login = vi.spyOn(options.providers!.claude!, 'login');
+    pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
+    expect(await main([], options)).toBe(0);
+    expect(await main(['switch', 'claude/other'], { ...options, interactive: false })).toBe(0);
+    expect(apply.mock.calls.map(([, home]) => home)).toEqual(Array(2).fill(join(dir, 'profiles', 'claude', 'other')));
+    expect(stdout).toContain('claude/main → claude/other');
+    expect(stderr).toContain('claude/other: no limits until you renew its usage login with R in the picker.');
+    expect(login).not.toHaveBeenCalled();
+    expect(credentials.has('claude/other')).toBe(false);
+  });
+
+  it('renews the usage login first when the Claude profile is signed out too', async () => {
     const id = 'claude/other';
+    signOutOther();
+    options.profiles!.login = vi.fn(async () => {
+      options.profiles!.email = async (_, home) => (home ? 'other@example.com' : 'me@example.com');
+    });
     const provider = options.providers!.claude!;
     provider.needsRefresh = (value) => (value as { token: string }).token === 'other';
     provider.refresh = async () => { throw new AuthExpiredError(); };
@@ -781,12 +803,14 @@ describe('aiu switch', () => {
     expect(await main([], options)).toBe(0);
     expect(pick.mock.calls[0]![0].usages[1]).toMatchObject({ status: 'error', loginRequired: true });
     expect(credentials.get(id)).toEqual({ token: 'new' });
+    expect(options.profiles!.login).toHaveBeenCalledOnce();
     expect(apply).toHaveBeenCalledExactlyOnceWith('claude', join(dir, 'profiles', 'claude', 'other'), expect.any(Function));
     expect(stdout).toContain('5h 85% left');
   });
 
   it.each(['saving credentials', 'releasing the lock'])('cancels the switch after Ctrl+C while %s', async (when) => {
     const id = 'claude/other';
+    signOutOther();
     credentials.delete(id);
     options.providers!.claude!.login = async () => ({ identity: 'other@example.com', credentials: { token: 'new' } });
     options.saveCredentials = async (account, value) => {
@@ -820,6 +844,7 @@ describe('aiu switch', () => {
   it.each(['wrong account', 'missing e-mail', 'cancelled', 'failed usage check', 'removed', 'save failed'])(
     'keeps the selected row and never switches on %s', async (reason) => {
       const id = 'claude/other';
+      signOutOther();
       const provider = options.providers!.claude!;
       provider.needsRefresh = () => true;
       provider.refresh = async () => { throw new AuthExpiredError(); };
@@ -878,6 +903,7 @@ describe('aiu switch', () => {
   });
 
   it('does not prompt for an expired login in a script or with --auto', async () => {
+    signOutOther();
     credentials.delete('claude/other');
     const login = vi.spyOn(options.providers!.claude!, 'login');
     expect(await main(['switch', 'claude/other'], { ...options, interactive: false })).toBe(1);

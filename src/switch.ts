@@ -245,7 +245,7 @@ export async function switchCommand(
     return pickAndSwitch(deps, state, { ...logins, services }, (reload) => load(provider, false, reload));
   }
   if (!usages.length) {
-    const login =provider === 'grok' ? 'grok login' : `aiu login ${provider ?? '<provider>'}`;
+    const login = provider === 'grok' ? 'grok login' : `aiu login ${provider ?? '<provider>'}`;
     deps.err(`No accounts yet. Add one with: ${login}`);
     return 1;
   }

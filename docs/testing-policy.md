@@ -3,7 +3,7 @@
 Which test levels this CLI requires, and which it leaves out on purpose.
 How to run them is in [AGENTS.md](../AGENTS.md#commands).
 
-**Reviewed:** 2026-12-23 · **Applies to:** main
+**Reviewed:** 2026-12-29 · **Applies to:** main
 
 ## Layers
 
@@ -30,7 +30,7 @@ A required level has a gate in CI. A check that runs only on a laptop does not c
 | Integration (API + DB) | no | no server and no database | | |
 | E2E (Playwright) | no | no UI | | |
 | Migration check | no | no schema | | |
-| Dependency audit | yes | dependencies | Typecheck | `pnpm audit --prod` |
+| Dependency audit | yes | production dependencies; there are none yet, so it passes without checking anything until the first one is added | Typecheck | `pnpm audit --prod` |
 | Doc links | yes | Markdown under `docs/` | Doc links | `pnpm run docs:links` |
 | Smoke after deploy | no | no production deploy | | |
 | Visual check | no | README images are regenerated and asserted by a unit test | Unit Tests | `pnpm run docs:examples` |
@@ -58,6 +58,7 @@ A skipped required level counts only with a row here.
 | E2E | no browser UI | unit tests of `render` and the CLI | a UI appears |
 | Migration check | no schema | | a database appears |
 | Smoke after deploy | the CLI is installed from a clone, not deployed | | a production URL exists |
+| Audit of dev dependencies | users never run them, and a new advisory would block an unrelated PR | Dependabot security updates | `aiu` starts using one at run time |
 | Dependency audit on pre-push | a registry call, or a new advisory, would block an unrelated push | the Typecheck job in CI | |
 
 ## Flaky tests

@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { codexEmail } from './codexStatus.ts';
 import { grokEmail } from './providers/grokCli.ts';
-import { asRecord, asString } from './providers/parsing.ts';
-import { HOME_VARIABLE } from './shell.ts';
+import { asDate, asRecord, asString } from './providers/parsing.ts';
+import { HOME_VARIABLE, quoteProfilePath } from './shell.ts';
 import { configDir } from './store/configDir.ts';
 import { TOOL_OF } from './tools.ts';
 import { accountId, LABEL_PATTERN, type Account, type ProviderId } from './types.ts';
@@ -17,8 +17,15 @@ const profileRoot = (provider: ProviderId) => resolve(configDir(), 'profiles', p
 const currentHome = (provider: ProviderId) => process.env[HOME_VARIABLE[provider]] || undefined;
 const originalHome = (provider: ProviderId) => process.env[`AIU_BASE_${HOME_VARIABLE[provider]}`] || undefined;
 
+export interface ProfileStatus {
+  email: string;
+  /** The CLI still names the account, but its login has ended. Only Claude Code tells the two apart. */
+  ended?: true;
+}
+
 export interface ProfileDeps {
-  email: (provider: ProviderId, home: string | undefined) => Promise<string | null>;
+  /** Who the CLI is signed in as in this profile, or null. */
+  status: (provider: ProviderId, home: string | undefined) => Promise<ProfileStatus | null>;
   login: (provider: ProviderId, home: string, email: string) => Promise<void>;
 }
 
@@ -31,24 +38,28 @@ function profileEnv(provider: ProviderId, home?: string): NodeJS.ProcessEnv {
 }
 
 /**
- * The e-mail in the output of `claude auth status --json`. Claude Code keeps reporting a login as signed in
- * after it has ended, so the end date decides.
+ * Reads the output of `claude auth status --json`. Claude Code keeps reporting a login as signed in after it
+ * has ended, so the end date decides.
  */
-export function claudeStatusEmail(stdout: string, now: Date): string | null {
+export function claudeStatus(stdout: string, now: Date): ProfileStatus | null {
   const status = asRecord(JSON.parse(stdout));
   if (status?.loggedIn !== true || status.authMethod !== 'claude.ai') return null;
-  const ended = Date.parse(asString(status.loginExpiresAt) ?? '') <= now.getTime();
-  return ended ? null : asString(status.email);
+  const email = asString(status.email);
+  if (!email) return null;
+  const endsAt = asDate(status.loginExpiresAt);
+  return { email, ...(endsAt && endsAt <= now ? { ended: true } : {}) };
 }
 
 /** Only the tool itself handles its credentials. A failed status check leaves the active marker blank. */
-async function profileEmail(provider: ProviderId, home?: string): Promise<string | null> {
+async function profileStatus(provider: ProviderId, home?: string): Promise<ProfileStatus | null> {
   const env = profileEnv(provider, home);
-  if (provider === 'chatgpt') return codexEmail(env);
-  if (provider === 'grok') return grokEmail(home || defaultGrokHome());
+  if (provider !== 'claude') {
+    const email = await (provider === 'chatgpt' ? codexEmail(env) : grokEmail(home || defaultGrokHome()));
+    return email ? { email } : null;
+  }
   try {
     const { stdout } = await promisify(execFile)('claude', ['auth', 'status', '--json'], { env, timeout: 3000 });
-    return claudeStatusEmail(stdout, new Date());
+    return claudeStatus(stdout, new Date());
   } catch {
     return null;
   }
@@ -75,7 +86,7 @@ async function nativeLogin(provider: ProviderId, home: string, email: string): P
   }
 }
 
-export const nativeProfiles: ProfileDeps = { email: profileEmail, login: nativeLogin };
+export const nativeProfiles: ProfileDeps = { status: profileStatus, login: nativeLogin };
 
 // A grok.com cookie has no identity. Only an e-mail label can be compared with the native login.
 export function accountEmail(account: Account): string | undefined {
@@ -91,9 +102,9 @@ export async function activeAccounts(accounts: Account[], profiles: ProfileDeps)
   const active = new Set<string>();
   const providers = new Set(accounts.map((account) => account.provider));
   await Promise.all([...providers].map(async (provider) => {
-    const email = await profiles.email(provider, currentHome(provider)).catch(() => null);
-    if (!email) return;
-    const matches = matchingAccounts(accounts, provider, email);
+    const status = await profiles.status(provider, currentHome(provider)).catch(() => null);
+    if (!status || status.ended) return;
+    const matches = matchingAccounts(accounts, provider, status.email);
     if (matches.length === 1) active.add(accountId(matches[0]!));
   }));
   return active;
@@ -183,8 +194,21 @@ async function ensureCodexKeyring(home: string): Promise<void> {
   }
 }
 
-const signedInAs = async (profiles: ProfileDeps, provider: ProviderId, home: string | undefined) =>
-  (await profiles.email(provider, home))?.toLowerCase();
+/**
+ * The login of the account has ended in a profile that `aiu` does not own or that is in use. `aiu` signs in only
+ * to its own profiles, and an empty new one would leave the settings and history of this one behind.
+ */
+export class ProfileLoginEndedError extends Error {
+  readonly command: string;
+
+  constructor(home: string | undefined) {
+    const variable = HOME_VARIABLE.claude;
+    const prefix = home === currentHome('claude') ? '' : home ? `${variable}=${quoteProfilePath(home)} ` : `env -u ${variable} `;
+    const command = `${prefix}claude auth login`;
+    super(`The CLI login has ended. Sign in again with: ${command}`);
+    this.command = command;
+  }
+}
 
 interface ProfileSearch {
   email: string;
@@ -215,14 +239,23 @@ async function searchProfiles(account: Account, accounts: Account[], profiles: P
   if (provider === 'claude') for (const path of await claudeHomes(email)) candidates.add(path);
   if (provider === 'grok') for (const path of await grokHomes()) candidates.add(path);
 
+  const current = currentHome(provider);
   let conflict = false;
+  const ended: (string | undefined)[] = [];
   for (const path of candidates) {
-    if (path === currentHome(provider)) continue;
-    const identity = await signedInAs(profiles, provider, path);
-    if (identity === email) return { email, home, signedIn: { path } };
-    if (path === home && identity) conflict = true;
+    if (path === current) continue;
+    const status = await profiles.status(provider, path);
+    const belongs = status?.email.toLowerCase() === email;
+    if (belongs && !status?.ended) return { email, home, signedIn: { path } };
+    if (belongs) ended.push(path);
+    else if (path === home && status) conflict = true;
   }
   if (conflict) throw new Error('This CLI profile belongs to a different account. Add the account under another label.');
+  if (provider === 'claude' && !ended.includes(home)) {
+    const status = await profiles.status(provider, current);
+    if (status?.ended && status.email.toLowerCase() === email) ended.unshift(current);
+    if (ended.length) throw new ProfileLoginEndedError(ended[0]);
+  }
   return { email, home, signedIn: null };
 }
 
@@ -244,6 +277,9 @@ export async function findProfile(
   if (provider === 'chatgpt') await ensureCodexKeyring(home);
   print(`Sign in to ${email} in a separate CLI profile. Your current profile stays signed in.`);
   await profiles.login(provider, home, email);
-  if (await signedInAs(profiles, provider, home) !== email) throw new Error('Could not verify the selected login. Current profile unchanged.');
+  const status = await profiles.status(provider, home);
+  if (status?.ended || status?.email.toLowerCase() !== email) {
+    throw new Error('Could not verify the selected login. Current profile unchanged.');
+  }
   return home;
 }

@@ -1,5 +1,5 @@
 import type { AccountAction, pickAccount, PickerData } from './picker.ts';
-import { findProfile, signedInProfile, type ProfileDeps } from './profiles.ts';
+import { findProfile, ProfileLoginEndedError, signedInProfile, type ProfileDeps } from './profiles.ts';
 import { findKind, percentLeft, recommend } from './recommend.ts';
 import { formatElapsed, type ColorMode } from './render.ts';
 import type { applyHome } from './shell.ts';
@@ -235,6 +235,10 @@ export async function pickAndSwitch(
       if (result === 'switched') deps.out(SESSION_NOTICE);
       return result === 'unapplied' ? 1 : 0;
     } catch (error) {
+      if (error instanceof ProfileLoginEndedError) {
+        deps.out(`The CLI login of ${choice.id} has ended. Run this command to sign in again:\n  ${error.command}`);
+        return 0;
+      }
       notice = error instanceof Error ? error.message : 'Switch failed';
     }
   }

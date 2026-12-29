@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, type CliDeps } from '../src/cli.ts';
 import { pickAccount, type PickerData } from '../src/picker.ts';
 import { fakeLoginIO, type FakeLoginIO } from './helpers/login.ts';
+import { endedLogin, signedInAs } from './helpers/profiles.ts';
 import { tempDir } from './helpers/tempDir.ts';
 import { terminal } from './helpers/terminal.ts';
 import { UPDATE_TIMEOUT_MS, type ToolDeps } from '../src/tools.ts';
@@ -74,7 +75,7 @@ function deps(): Partial<CliDeps> {
       return fn();
     },
     tools: toolDeps(),
-    profiles: { email: async () => null, login: async () => { throw new Error('Unexpected login'); } },
+    profiles: { status: async () => null, login: async () => { throw new Error('Unexpected login'); } },
     grokHomes: async () => [dir],
     grokCli: async () => null,
   };
@@ -176,7 +177,7 @@ describe('aiu', () => {
       ['--auto', ['switch', '--auto']],
     ])('says that limits are old on %s', async (_name, argv) => {
       const identity = await rateLimitedAccount();
-      const profiles = { email: async () => identity, login: async () => undefined };
+      const profiles = { status: async () => signedInAs(identity), login: async () => undefined };
       await main(argv, { ...cached(), profiles });
       expect(stderr).toContain('claude/personal: Claude usage HTTP 429. Showing limits from 3m 0s ago.');
     });
@@ -708,9 +709,9 @@ describe('aiu switch', () => {
       interactive: true,
       providers: { claude: provider, chatgpt: { ...provider, id: 'chatgpt' } },
       profiles: {
-        email: async (service, home) => {
-          if (service === 'claude') return home === other ? 'other@example.com' : 'me@example.com';
-          return home === pro ? 'pro@example.com' : null;
+        status: async (service, home) => {
+          if (service === 'claude') return signedInAs(home === other ? 'other@example.com' : 'me@example.com');
+          return signedInAs(home === pro ? 'pro@example.com' : null);
         },
         login: vi.fn(async () => { throw new Error('Unexpected login'); }),
       },
@@ -723,7 +724,7 @@ describe('aiu switch', () => {
 
   /** Only the current Claude profile stays signed in, so claude/other needs the CLI's own login too. */
   const signOutOther = () => {
-    options.profiles!.email = async (service, home) => (service === 'claude' && home === undefined ? 'me@example.com' : null);
+    options.profiles!.status = async (service, home) => signedInAs(service === 'claude' && home === undefined ? 'me@example.com' : null);
   };
 
   it.each([undefined, 'switch'])('passes active identities and only applies the selected profile (args: %s)', async (command) => {
@@ -789,11 +790,37 @@ describe('aiu switch', () => {
     expect(credentials.has('claude/other')).toBe(false);
   });
 
+  it('only renews the usage login on R, even when the Claude profile could be switched to', async () => {
+    const id = 'claude/other';
+    credentials.delete(id);
+    options.providers!.claude!.login = async () => ({ identity: 'other@example.com', credentials: { token: 'new' } });
+    pick.mockResolvedValueOnce({ action: 'reauthorize', id });
+    expect(await main([], options)).toBe(0);
+    expect(credentials.get(id)).toEqual({ token: 'new' });
+    expect(pick.mock.calls[1]![3]!.notice).toContain('Reauthorized claude/other');
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it.each([['valid', true], ['expired', false]])('hands an ended login of ~/.claude to the user with a %s usage login', async (_name, valid) => {
+    if (!valid) credentials.delete('claude/main');
+    const login = vi.spyOn(options.providers!.claude!, 'login');
+    options.profiles!.status = async (service, home) => (service === 'claude' && home === undefined ? endedLogin('me@example.com') : null);
+    pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/main' });
+    expect(await main([], options)).toBe(0);
+    expect(pick).toHaveBeenCalledOnce();
+    expect(stdout).toContain('The CLI login of claude/main has ended. Run this command to sign in again:\n  claude auth login\n');
+    expect(await main(['switch', 'claude/main'], options)).toBe(1);
+    expect(stderr).toContain('claude/main: The CLI login has ended. Sign in again with: claude auth login');
+    expect(login).not.toHaveBeenCalled();
+    expect(options.profiles!.login).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it('renews the usage login first when the Claude profile is signed out too', async () => {
     const id = 'claude/other';
     signOutOther();
     options.profiles!.login = vi.fn(async () => {
-      options.profiles!.email = async (_, home) => (home ? 'other@example.com' : 'me@example.com');
+      options.profiles!.status = async (_, home) => signedInAs(home ? 'other@example.com' : 'me@example.com');
     });
     const provider = options.providers!.claude!;
     provider.needsRefresh = (value) => (value as { token: string }).token === 'other';
@@ -877,6 +904,8 @@ describe('aiu switch', () => {
     pick.mockResolvedValueOnce({ action: 'switch', id });
     expect(await main([], options)).toBe(0);
     expect(pick.mock.calls[0]![0].manualLogins?.get(id)).toBe('aiu login claude --name main');
+    expect(pick.mock.calls[0]![0].activeIds.has(id)).toBe(false);
+    expect(stdout).toContain('\n  aiu login claude --name main\n');
     expect(login).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
   });
@@ -987,7 +1016,7 @@ describe('aiu switch', () => {
   });
 
   it('resumes on the same row if a separate CLI login is cancelled', async () => {
-    options.profiles!.email = async () => null;
+    options.profiles!.status = async () => null;
     options.profiles!.login = async () => { throw new Error('CLI login cancelled'); };
     pick.mockResolvedValueOnce({ action: 'switch', id: 'claude/other' });
     expect(await main([], options)).toBe(0);
@@ -1043,7 +1072,7 @@ describe('aiu switch', () => {
       const email = home === '/current' ? 'one@example.com' : 'two@example.com';
       return { account: { provider: 'grok', label: email, identity: email }, status: 'ok', limits: [] };
     };
-    options.profiles!.email = async (_, home) => home === '/original' ? 'two@example.com' : null;
+    options.profiles!.status = async (_, home) => signedInAs(home === '/original' ? 'two@example.com' : null);
     pick.mockResolvedValueOnce({ action: 'switch', id: 'grok/two@example.com' });
     expect(await main(['switch', 'grok'], options)).toBe(0);
     expect(pick.mock.calls[0]![0].activeIds).toEqual(new Set(['grok/one@example.com']));
@@ -1052,8 +1081,8 @@ describe('aiu switch', () => {
 
   it('continues past an unverified profile in automatic mode without opening a browser', async () => {
     const profiles = options.profiles!;
-    const original = profiles.email;
-    profiles.email = async (provider, home) => provider === 'claude' ? null : original(provider, home);
+    const original = profiles.status;
+    profiles.status = async (provider, home) => provider === 'claude' ? null : original(provider, home);
     expect(await main(['switch', '--auto'], options)).toBe(1);
     expect(apply.mock.calls.map(([provider]) => provider)).toEqual(['chatgpt']);
     expect(stderr).toContain('aiu switch claude/other');
@@ -1061,7 +1090,7 @@ describe('aiu switch', () => {
   });
 
   it('never applies an unverified login', async () => {
-    options.profiles!.email = async () => null;
+    options.profiles!.status = async () => null;
     options.profiles!.login = vi.fn(async () => {});
     expect(await main(['switch', 'claude/other'], options)).toBe(1);
     expect(stderr).toContain('unchanged');
@@ -1135,8 +1164,8 @@ describe('aiu switch', () => {
 
     it('marks the new account active when the CLI is signed in to it', async () => {
       signInAs('new@example.com');
-      const email = options.profiles!.email;
-      options.profiles!.email = async (service, home) => (service === 'claude' ? 'new@example.com' : email(service, home));
+      const status = options.profiles!.status;
+      options.profiles!.status = async (service, home) => (service === 'claude' ? signedInAs('new@example.com') : status(service, home));
       expect((await add('claude')).active).toEqual(new Set(['claude/new@example.com']));
       expect(pick.mock.calls[0]![0].activeIds).toEqual(new Set());
     });
@@ -1195,7 +1224,7 @@ describe('aiu switch', () => {
       provider.fetchUsage = async (value, signal) => {
         if ((value as { token: string }).token !== 'new') return working(value, signal);
         // The terminal sends Ctrl+C to a running claude auth status as well.
-        options.profiles!.email = async () => null;
+        options.profiles!.status = async () => null;
         process.emit('SIGINT', 'SIGINT');
         signal.throwIfAborted();
         throw new Error('Not aborted');
@@ -1336,7 +1365,7 @@ describe('aiu switch', () => {
 
     it('hands the picker a load that reads only the limits again and keeps the state in step', async () => {
       toolVersions.claude = '2.1.330 (Claude Code)';
-      const email = vi.spyOn(options.profiles!, 'email');
+      const status = vi.spyOn(options.profiles!, 'status');
       const grokCli = vi.fn<CliDeps['grokCli']>(async () => null);
       const signal = new AbortController().signal;
       let next: PickerData | undefined;
@@ -1346,12 +1375,12 @@ describe('aiu switch', () => {
         expect(live.intervalMs).toBe(60_000);
         expect(live.now()).toBe(NOW);
         const versionChecks = toolCommands.length;
-        const profileChecks = email.mock.calls.length;
+        const profileChecks = status.mock.calls.length;
         reports(77);
         clock = LATER;
         next = await live.load(signal);
         expect(toolCommands).toHaveLength(versionChecks);
-        expect(email).toHaveBeenCalledTimes(profileChecks);
+        expect(status).toHaveBeenCalledTimes(profileChecks);
         return { action: 'reauthorize', id: 'chatgpt/pro' };
       });
       options.providers!.chatgpt!.login = async () => ({ identity: 'pro@example.com', credentials: { token: 'new' } });

@@ -109,8 +109,12 @@ account to switch back. Each profile may have its own settings, plugins and hist
 The first switch may open the CLI's own login. Sign in with the e-mail associated with
 the selected account. `aiu` verifies the CLI identity before applying a profile and stops
 if several accounts for that service share an e-mail. Claude Code can reuse verified
-profiles in `~/.claude-profiles/*` and `~/.claude-quotabar-*`. A Claude profile whose login has
-ended counts as signed out: `aiu` does not mark it active and asks you to sign in before switching to it.
+profiles in `~/.claude-profiles/*` and `~/.claude-quotabar-*`.
+
+A Claude login ends after some time, and the profile then stops being marked active. `aiu` signs in again only
+in its own profiles, stored in `~/.config/ai-usage/profiles`. For any other, such as `~/.claude`, and for the
+profile in use, selecting the account shows the `claude auth login` command to run. The profile then keeps its
+settings and history.
 
 `--auto` never opens a login. It skips services without a usable recommendation and
 reports missing profiles. A successful switch for another service still takes effect.

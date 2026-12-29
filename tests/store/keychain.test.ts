@@ -1,10 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { deleteSecret, readSecret, writeSecret } from '../../src/store/keychain.ts';
+import { DamagedSecretError, deleteSecret, readSecret, writeSecret } from '../../src/store/keychain.ts';
 
 const SERVICE = 'ai-usage-test';
-const ACCOUNT = 'test/probe';
+// The Keychain is shared by the whole computer, so every run needs its own names.
+const RUN = randomBytes(4).toString('hex');
+const ACCOUNT = `test/probe-${RUN}`;
+const EMAIL_ACCOUNT = `test/me+${RUN}@example.com`;
 
 const itemExists = (item: string): boolean => {
   try {
@@ -22,6 +25,7 @@ describe('keychain store (real macOS Keychain)', () => {
 
   afterEach(async () => {
     await deleteSecret(ACCOUNT);
+    await deleteSecret(EMAIL_ACCOUNT);
   });
 
   it('round-trips a short JSON value', async () => {
@@ -47,18 +51,20 @@ describe('keychain store (real macOS Keychain)', () => {
   });
 
   it('round-trips an account named by e-mail address', async () => {
-    const account = 'test/me+ai@example.com';
-    try {
-      await writeSecret(account, 'value');
-      expect(await readSecret(account)).toBe('value');
-    } finally {
-      await deleteSecret(account);
-    }
+    await writeSecret(EMAIL_ACCOUNT, 'value');
+    expect(await readSecret(EMAIL_ACCOUNT)).toBe('value');
   });
 
   it('rejects a head that claims an absurd number of chunks', async () => {
     execFileSync('security', ['add-generic-password', '-U', '-s', SERVICE, '-a', ACCOUNT, '-w', 'chunks:999999999']);
     await expect(readSecret(ACCOUNT)).rejects.toThrow('Corrupted keychain entry');
+    await expect(readSecret(ACCOUNT)).rejects.toBeInstanceOf(DamagedSecretError);
+  });
+
+  it('reports a missing chunk as a damaged entry', async () => {
+    execFileSync('security', ['add-generic-password', '-U', '-s', SERVICE, '-a', ACCOUNT, '-w', 'chunks:2']);
+    await expect(readSecret(ACCOUNT)).rejects.toThrow('Incomplete keychain entry');
+    await expect(readSecret(ACCOUNT)).rejects.toBeInstanceOf(DamagedSecretError);
   });
 
   it('returns null for a missing account', async () => {

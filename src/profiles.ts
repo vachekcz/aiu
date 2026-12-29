@@ -8,7 +8,7 @@ import { codexEmail } from './codexStatus.ts';
 import { grokEmail } from './providers/grokCli.ts';
 import { asRecord, asString } from './providers/parsing.ts';
 import { HOME_VARIABLE } from './shell.ts';
-import { configDir } from './store/accounts.ts';
+import { configDir } from './store/configDir.ts';
 import { accountId, LABEL_PATTERN, type Account, type ProviderId } from './types.ts';
 
 const defaultGrokHome = () => join(homedir(), '.grok');

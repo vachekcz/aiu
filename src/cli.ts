@@ -313,6 +313,12 @@ async function login(deps: CliDeps, providerName: string | undefined, name: stri
     deps.err(`${derived.error}; pass --name <label>.`);
     return 2;
   }
+  // Only an explicit --name may replace another login.
+  const conflict = name === undefined ? await labelConflict(deps, provider, derived.label, result) : undefined;
+  if (conflict) {
+    deps.err(`You signed in as ${result.identity}, but ${conflict}; pass --name <label>.`);
+    return 2;
+  }
   const account: Account = { provider: provider.id, label: derived.label };
   const isNew = await saveLogin(deps, account, result);
   deps.out(`${isNew ? 'Added' : 'Logged in again to'} ${accountId(account)}${result.identity ? ` (${result.identity})` : ''}`);
@@ -330,9 +336,13 @@ async function askLabel(
 ): Promise<string> {
   while (true) {
     const label = (await io.prompt(question)).trim().toLowerCase() || fallback;
-    const problem = LABEL_PATTERN.test(label) ? await conflict(label) : INVALID_LABEL;
+    if (!LABEL_PATTERN.test(label)) {
+      io.print(INVALID_LABEL);
+      continue;
+    }
+    const problem = await conflict(label);
     if (!problem) return label;
-    io.print(problem);
+    io.print(`${problem}. Choose another label.`);
   }
 }
 
@@ -343,13 +353,13 @@ async function labelConflict(
   const id = accountId({ provider: provider.id, label });
   const existing = (await deps.listAccounts()).find((account) => accountId(account) === id);
   if (!existing) return undefined;
-  if (!result?.identity || accountEmail(existing) !== result.identity.toLowerCase()) {
-    return `${id} already exists. Choose another label.`;
-  }
+  if (!result?.identity) return `${id} already exists`;
+  const owner = accountEmail(existing);
+  if (owner !== result.identity.toLowerCase()) return `${id} already exists${owner ? ` for ${owner}` : ''}`;
   if (!provider.sameSubscription) return undefined;
   const previous = await deps.loadCredentials(id);
   if (previous === null || provider.sameSubscription(previous, result.credentials)) return undefined;
-  return `${id} is a different subscription with the same e-mail. Choose another label.`;
+  return `${id} is a different subscription with the same e-mail`;
 }
 
 /** The e-mail of the login, unless that account is already here: then the user decides what to do. */
@@ -364,7 +374,7 @@ async function labelForLogin(
     const id = accountId(first);
     const problem = await conflict(first.label);
     if (problem) {
-      io.print(`You signed in as ${email}. ${problem}`);
+      io.print(`You signed in as ${email}. ${problem}. Choose another label.`);
       io.print(SHARED_EMAIL);
       return askLabel(io, OTHER_LABEL_QUESTION, conflict);
     }

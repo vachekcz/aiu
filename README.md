@@ -64,8 +64,9 @@ time.
 Plain `aiu` also prints once and exits when input or output is redirected. Run `aiu --help`
 for the command reference.
 
-**Upgrading an existing clone?** Run `git pull` on your main branch. The linked command runs
-directly from the clone. The [post-merge hook](#development) updates dependencies when needed.
+**Upgrading an existing clone?** Quit any open `aiu` first: a running picker keeps using the old
+code. Then run `git pull` on your main branch. The linked command runs directly from the clone. The
+[post-merge hook](#development) updates dependencies when needed.
 Run `eval "$(aiu shell)"` again in any open terminal that has an older shell function.
 
 ## Switch CLI profiles
@@ -131,6 +132,11 @@ when one e-mail has several subscriptions (e.g. a personal and a team plan) and 
 label. `--name` uses exactly the label given, so to rename an account, log in with the new name and
 remove the old entry (`aiu remove claude/me@example.com`). The grok.com cookie login does not report
 the e-mail, so `aiu login grok` always needs `--name`.
+
+Without `--name`, `aiu login` stops and keeps the stored login when it belongs to another e-mail or, for
+ChatGPT, to a different subscription with the same e-mail. Claude logins are compared by e-mail only,
+so a second Claude subscription with the same e-mail replaces the stored login unless you pass `--name`.
+With `--name`, the new login replaces whatever is stored under that label.
 
 To add several accounts of the same service, switch the account in the browser
 (or use a private window) before each login.

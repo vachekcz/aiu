@@ -1,11 +1,11 @@
-import { deleteSecret, readSecret, writeSecret } from './keychain.ts';
+import { DamagedSecretError, deleteSecret, readSecret, writeSecret } from './keychain.ts';
 
 export async function loadCredentials<C>(id: string): Promise<C | null> {
-  const raw = await readSecret(id);
-  if (raw === null) return null;
   try {
-    return JSON.parse(raw) as C;
-  } catch {
+    const raw = await readSecret(id);
+    return raw === null ? null : JSON.parse(raw) as C;
+  } catch (error) {
+    if (!(error instanceof DamagedSecretError || error instanceof SyntaxError)) throw error;
     throw new Error(`Stored login for ${id} is corrupted; run: aiu login ${id.replace('/', ' --name ')}`);
   }
 }

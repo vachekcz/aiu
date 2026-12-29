@@ -11,7 +11,7 @@ import {
   type Limit,
   type UsageSnapshot,
 } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, checkResponse } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, checkResponse, readJson } from './parsing.ts';
 
 // The signed-in `grok` CLI already has a session in ~/.grok/auth.json. Its /usage screen reads
 // GET {proxy}/billing?format=credits. aiu only sends that access token. It never refreshes it and
@@ -246,21 +246,13 @@ async function fetchUsage(token: string, deps: GrokCliDeps): Promise<UsageSnapsh
   };
   const billing = await deps.fetch(`${base}/billing?format=credits`, { headers, signal });
   checkResponse(billing, { what: 'Grok usage', expiredOn: [401, 403], expired: 'Grok rejected the login', cloudflare: true });
-  const snapshot = parseGrokCliBilling(await readJson(billing));
+  const snapshot = parseGrokCliBilling(await readJson(billing, 'Grok usage'));
   const settings = await deps.fetch(`${base}/settings`, { headers, signal }).catch(() => null);
   if (settings?.ok) {
-    const plan = parseGrokCliPlan(await readJson(settings).catch(() => null));
+    const plan = parseGrokCliPlan(await readJson(settings, 'Grok settings').catch(() => null));
     if (plan) snapshot.plan = plan;
   }
   return snapshot;
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    throw new Error('Unexpected Grok usage response');
-  }
 }
 
 function isEnoent(error: unknown): boolean {

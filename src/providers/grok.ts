@@ -1,5 +1,5 @@
 import { AuthExpiredError, severityForPercent, type Limit, type Provider, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, checkResponse } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, windowKind, windowLabel, checkResponse, readJson } from './parsing.ts';
 
 // grok.com has no official usage API. These are the endpoints the grok.com web app itself calls;
 // paid plans share one weekly pool across Grok products, free accounts keep per-model query quotas.
@@ -194,7 +194,7 @@ async function fetchRateLimits(credentials: GrokCredentials, signal: AbortSignal
     signal,
   });
   checkResponse(response, { what: 'Grok rate limits', ...COOKIE_CHECK });
-  const limit = parseGrokRateLimits(await response.json());
+  const limit = parseGrokRateLimits(await readJson(response, 'Grok rate limits'));
   return limit ? [limit] : [];
 }
 
@@ -231,7 +231,7 @@ export const grokProvider: Provider<GrokCredentials> = {
   async fetchUsage(credentials, signal): Promise<UsageSnapshot> {
     const response = await fetch(SUBSCRIPTIONS_URL, { headers: headers(credentials), signal });
     checkResponse(response, { what: 'Grok subscriptions', ...COOKIE_CHECK });
-    const limits = hasActiveSubscription(await response.json())
+    const limits = hasActiveSubscription(await readJson(response, 'Grok subscriptions'))
       ? [await fetchCredits(credentials, signal)]
       : await fetchRateLimits(credentials, signal);
     return { limits };

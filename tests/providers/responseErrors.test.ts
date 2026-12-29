@@ -18,21 +18,25 @@ const grok = { cookie: 'sso=1', userAgent: 'test' };
 const htmlPage = (status: number) =>
   new Response('<!DOCTYPE html><title>Page</title>', { status, headers: { 'content-type': 'text/html; charset=UTF-8' } });
 
+/** The headers arrive, but the time runs out before the body does. */
+const timedOutBody = () =>
+  new Response(new ReadableStream({ start: (body) => body.error(new DOMException('Too slow', 'TimeoutError')) }));
+
 /** What the caller learns: the kind of the error decides the row, the message is what the user reads. */
 async function failure(request: () => Promise<unknown>, response: Response): Promise<string> {
   fetchMock.mockResolvedValue(response);
   return request().then(() => 'no error', (error: Error) => `${error.name}: ${error.message}`);
 }
 
-describe('a failed request', () => {
-  const requests = {
-    'Claude refresh': () => claudeProvider.refresh(claude, signal),
-    'Claude usage': () => claudeProvider.fetchUsage(claude, signal),
-    'ChatGPT refresh': () => chatgptProvider.refresh(chatgpt, signal),
-    'ChatGPT usage': () => chatgptProvider.fetchUsage(chatgpt, signal),
-    'Grok usage': () => grokProvider.fetchUsage(grok, signal),
-  };
+const requests = {
+  'Claude refresh': () => claudeProvider.refresh(claude, signal),
+  'Claude usage': () => claudeProvider.fetchUsage(claude, signal),
+  'ChatGPT refresh': () => chatgptProvider.refresh(chatgpt, signal),
+  'ChatGPT usage': () => chatgptProvider.fetchUsage(chatgpt, signal),
+  'Grok usage': () => grokProvider.fetchUsage(grok, signal),
+};
 
+describe('a failed request', () => {
   it.each<[keyof typeof requests, number, string]>([
     ['Claude refresh', 400, 'AuthExpiredError: Claude token request rejected (HTTP 400)'],
     ['Claude refresh', 401, 'AuthExpiredError: Claude token request rejected (HTTP 401)'],
@@ -70,6 +74,34 @@ describe('a failed request', () => {
   });
 });
 
+describe('a successful request without a usable answer', () => {
+  it.each<[keyof typeof requests, string]>([
+    ['Claude refresh', 'Error: Unexpected Claude token response'],
+    ['Claude usage', 'Error: Unexpected Claude usage response'],
+    ['ChatGPT refresh', 'Error: Unexpected ChatGPT token response'],
+    ['ChatGPT usage', 'Error: Unexpected ChatGPT usage response'],
+    ['Grok usage', 'Error: Unexpected Grok subscriptions response'],
+  ])('%s with an HTML page: %s', async (name, expected) => {
+    expect(await failure(requests[name], htmlPage(200))).toBe(expected);
+  });
+
+  it('names the grok.com rate limits when only they are unreadable', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ subscriptions: [] }));
+    expect(await failure(requests['Grok usage'], htmlPage(200))).toBe('Error: Unexpected Grok rate limits response');
+  });
+
+  it.each<[keyof typeof requests, string]>([
+    ['Claude refresh', 'Error: Unexpected Claude token response'],
+    ['ChatGPT refresh', 'Error: Unexpected ChatGPT token response'],
+  ])('%s with JSON that is no object: %s', async (name, expected) => {
+    expect(await failure(requests[name], jsonResponse(null))).toBe(expected);
+  });
+
+  it.each(Object.keys(requests) as (keyof typeof requests)[])('%s still reports a timeout as one', async (name) => {
+    expect(await failure(requests[name], timedOutBody())).toBe('TimeoutError: Too slow');
+  });
+});
+
 describe('a failed Grok CLI request', () => {
   let home: string;
 
@@ -100,5 +132,13 @@ describe('a failed Grok CLI request', () => {
     [502, 'Grok usage HTTP 502'],
   ])('HTTP %i with an HTML page: %s', async (status, expected) => {
     expect(await row(htmlPage(status))).toBe(expected);
+  });
+
+  it('reports a page instead of JSON as an unexpected answer', async () => {
+    expect(await row(htmlPage(200))).toBe('Unexpected Grok usage response');
+  });
+
+  it('reports a timeout while reading the answer as one', async () => {
+    expect(await row(timedOutBody())).toBe('Timed out');
   });
 });

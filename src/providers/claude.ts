@@ -1,6 +1,6 @@
 import { createPkce, createState } from '../oauth/pkce.ts';
 import { severityForPercent, type Limit, type LimitKind, type Provider, type Severity, type UsageSnapshot } from '../types.ts';
-import { asArray, asDate, asNumber, asRecord, asString, checkResponse } from './parsing.ts';
+import { asArray, asDate, asNumber, asRecord, asString, checkResponse, readJson } from './parsing.ts';
 
 // OAuth parameters of Claude Code (verified against Claude Code 2.1.327).
 const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
@@ -108,7 +108,7 @@ async function requestTokens(body: Record<string, string>, signal?: AbortSignal)
     expiredOn: [400, 401],
     expired: `Claude token request rejected (HTTP ${response.status})`,
   });
-  return (await response.json()) as Record<string, unknown>;
+  return asRecord(await readJson(response, 'Claude token')) ?? {};
 }
 
 function credentialsFrom(tokens: Record<string, unknown>, previousRefreshToken?: string): ClaudeCredentials {
@@ -179,6 +179,6 @@ export const claudeProvider: Provider<ClaudeCredentials> = {
       signal,
     });
     checkResponse(response, { what: 'Claude usage', expiredOn: [401], expired: 'Claude rejected the access token' });
-    return parseClaudeUsage(await response.json());
+    return parseClaudeUsage(await readJson(response, 'Claude usage'));
   },
 };

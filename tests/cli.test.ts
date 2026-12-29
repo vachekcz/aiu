@@ -494,6 +494,55 @@ describe('aiu login', () => {
       expect(stdout).not.toContain('Added');
     });
 
+    describe('to an e-mail that is already stored', () => {
+      /** Signs in as me@example.com to a service that can tell subscriptions apart. */
+      const chatgpt = (sameSubscription: boolean): Partial<CliDeps> => ({
+        ...deps(),
+        providers: { chatgpt: { ...fakeProvider, id: 'chatgpt', sameSubscription: () => sameSubscription } as Provider<unknown> },
+      });
+      const pro: Account = { provider: 'chatgpt', label: 'pro', identity: 'me@example.com' };
+
+      beforeEach(() => {
+        accounts = [pro];
+        credentials.set('chatgpt/pro', { token: 'old' });
+      });
+
+      it('renews the same subscription', async () => {
+        expect(await main(['login', 'chatgpt'], chatgpt(true))).toBe(0);
+        expect(credentials.get('chatgpt/pro')).toEqual({ token: 'new' });
+        expect(stdout).toContain('Logged in again to chatgpt/pro (me@example.com)');
+      });
+
+      it('asks for --name instead of replacing a different subscription', async () => {
+        expect(await main(['login', 'chatgpt'], chatgpt(false))).toBe(2);
+        expect(stderr).toBe('You signed in as me@example.com, but chatgpt/pro is a different subscription with the same e-mail; pass --name <label>.\n');
+        expect([...credentials]).toEqual([['chatgpt/pro', { token: 'old' }]]);
+        expect(accounts).toEqual([pro]);
+      });
+
+      it('keeps a stored login it cannot compare the new one with', async () => {
+        const loadCredentials = async () => { throw new Error('Stored login for chatgpt/pro is corrupted'); };
+        expect(await main(['login', 'chatgpt'], { ...chatgpt(true), loadCredentials })).toBe(1);
+        expect(stderr).toContain('Stored login for chatgpt/pro is corrupted');
+        expect([...credentials]).toEqual([['chatgpt/pro', { token: 'old' }]]);
+      });
+
+      it('replaces it when --name says so', async () => {
+        expect(await main(['login', 'chatgpt', '--name', 'pro'], chatgpt(false))).toBe(0);
+        expect(credentials.get('chatgpt/pro')).toEqual({ token: 'new' });
+      });
+    });
+
+    it('asks for --name when the e-mail is the label of an account with another e-mail', async () => {
+      const other: Account = { provider: 'claude', label: 'me@example.com', identity: 'other@example.com' };
+      accounts = [other];
+      credentials.set('claude/me@example.com', { token: 'old' });
+      expect(await main(['login', 'claude'], deps())).toBe(2);
+      expect(stderr).toBe('You signed in as me@example.com, but claude/me@example.com already exists for other@example.com; pass --name <label>.\n');
+      expect([...credentials]).toEqual([['claude/me@example.com', { token: 'old' }]]);
+      expect(accounts).toEqual([other]);
+    });
+
     it('asks for --name when several known accounts use the e-mail', async () => {
       accounts = [
         { provider: 'claude', label: 'personal', identity: 'me@example.com' },
@@ -1069,7 +1118,7 @@ describe('aiu switch', () => {
       io.answers = ['Bad Name', 'other', ' Team '];
       const { context } = await add('claude');
       expect(io.questions).toHaveLength(3);
-      expect(io.printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists/s);
+      expect(io.printed.join('\n')).toMatch(/cannot switch.*Invalid label.*claude\/other already exists for other@example\.com\. Choose another label\./s);
       expect(credentials.get('claude/main')).toEqual({ token: 'main' });
       expect(credentials.get('claude/other')).toEqual({ token: 'other' });
       expect(credentials.get('claude/team')).toEqual({ token: 'new' });
@@ -1081,7 +1130,7 @@ describe('aiu switch', () => {
       options.providers!.chatgpt!.sameSubscription = () => false;
       io.answers = ['pro', 'team'];
       const { context } = await add('chatgpt');
-      expect(io.printed.join('\n').match(/chatgpt\/pro is a different subscription/g)).toHaveLength(2);
+      expect(io.printed.join('\n').match(/chatgpt\/pro is a different subscription with the same e-mail\. Choose another label\./g)).toHaveLength(2);
       expect(io.printed.join('\n')).not.toContain('switch accounts in the browser');
       expect(io.questions).toEqual(Array(2).fill('New label for this account, e.g. team: '));
       expect(credentials.get('chatgpt/pro')).toEqual({ token: 'pro' });

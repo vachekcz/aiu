@@ -65,10 +65,14 @@ export const switchesWithoutUsageLogin = ({ account }: AccountUsage, active: boo
 
 export interface LoginIO {
   signal?: AbortSignal;
+  /** The e-mail that has to sign in, when renewing a known account. Only Claude uses it. */
+  loginHint?: string;
   print(message: string): void;
   /** With secret, the typed or pasted answer is not echoed to the terminal. */
   prompt(question: string, options?: { secret?: boolean }): Promise<string>;
   openUrl(url: string): Promise<void>;
+  /** Puts the text in the clipboard. Resolves to false when that fails. */
+  copy(text: string): Promise<boolean>;
 }
 
 export interface LoginResult<C> {

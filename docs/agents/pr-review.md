@@ -33,7 +33,7 @@ changes claim:
 
 - code and tests: `src/`, `tests/`, `scripts/`, `package.json`,
   `pnpm-lock.yaml`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`,
-  `.nvmrc`, `.github/`, `.githooks/`, `.claude/settings.json`
+  `.npmrc`, `.nvmrc`, `.github/`, `.githooks/`, `.claude/settings.json`
 - prose: `docs/**`, `AGENTS.md`, `README.md`
 - user-visible text: CLI output and error messages in `src/cli.ts`,
   `src/logins.ts` and `src/render.ts`

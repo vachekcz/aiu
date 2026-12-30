@@ -466,6 +466,17 @@ describe('renderOverview', () => {
     expect(output).toMatch(/Week +23 % Resets in 12h 30m/);
   });
 
+  it('keeps each mixed allowance period and its reset on one line at the minimum picker width', () => {
+    const rows = [
+      ok('grok', 'cli', [week(20, 14.5, 'Month')]),
+      ok('grok', 'web', [week(12, 15.5, 'Week')]),
+      claude('work', [session(48, 1.5), week(23, 12.5)]),
+    ];
+    const output = renderOverview(rows, now, { width: 37, color: 'none' });
+    expect(output).toMatch(/Month +20 % Resets in 14h 30m/);
+    expect(output).toMatch(/Week +12 % Resets in 15h 30m/);
+  });
+
   it('leaves a login command wider than the frame on one copyable line', () => {
     const hint = "GROK_HOME='/work/Team Grok/profile with spaces' grok login";
     const rows = [usageBuilders(now).failed('grok', 'work', 'Login expired', hint)];

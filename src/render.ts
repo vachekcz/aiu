@@ -146,6 +146,8 @@ interface DataRow {
   account: Cell;
   session: (barCells: number) => Cell;
   sessionReset: Cell;
+  /** The row's own period when the provider mixes weekly and monthly allowances. */
+  period?: Cell;
   week: (barCells: number) => Cell;
   weekReset: Cell;
   /** One cell per model column of the provider (see `extraKey`). */
@@ -339,10 +341,8 @@ function dataRow(state: AccountState, extras: string[], active: Cell, recommende
     account: [segment(usage.account.label, recommended ? 'bold' : weeklyUsedUp ? 'dim' : undefined)],
     session: (cells) => limitCell(session, cells, weeklyUsedUp),
     sessionReset: [segment(sessionReset, weeklyUsedUp || !session?.resetsAt ? 'dim' : undefined)],
-    week: (cells) => [
-      ...(mixedPeriods && weekly ? [segment(periodLabel(weekly) + ' ')] : []),
-      ...limitCell(weekly, cells, weeklyUsedUp),
-    ],
+    period: mixedPeriods && weekly ? [segment(periodLabel(weekly))] : undefined,
+    week: (cells) => limitCell(weekly, cells, weeklyUsedUp),
     weekReset: [segment(weekReset, weeklyUsedUp || !weekly ? 'dim' : undefined)],
     extras: extras.map((key) => extraCell(usage.limits.filter((limit) => extraKey(limit) === key), weeklyUsedUp, weekly?.resetsAt ?? null, now)),
     burn: burn(),
@@ -419,7 +419,7 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
 function wrappedFields(row: DataRow, header: DataRow, hasSession: boolean, width: number): Cell[] {
   const field = (label: Cell, value: Cell): Cell => [...label, segment(' '), ...value];
   const week = (cells: number): Cell => [
-    ...field(header.week(0), row.week(cells)), segment(' '), ...field(header.weekReset, row.weekReset),
+    ...field(row.period ?? header.week(0), row.week(cells)), segment(' '), ...field(header.weekReset, row.weekReset),
   ];
   const withBar = week(COMPACT_WEEK_BAR_CELLS);
   return [
@@ -445,7 +445,7 @@ function sectionLines(sections: Section[], width: number, compact = false): Over
   const weekCells = compact ? (hasSession ? 0 : COMPACT_WEEK_BAR_CELLS) : WEEK_BAR_CELLS;
   const columns = (row: DataRow): Cell[] => [
     ...(hasSession ? [row.session(compact ? 0 : SESSION_BAR_CELLS), row.sessionReset, [segment('│', 'dim')]] : []),
-    row.week(weekCells), row.weekReset,
+    row.period ? [...row.period, segment(' '), ...row.week(weekCells)] : row.week(weekCells), row.weekReset,
     ...Array.from({ length: extraSlots }, (_, i) => row.extras[i] ?? []), row.burn,
   ];
   const sizes: number[] = [];

@@ -11,6 +11,7 @@ export interface FakeLoginIO extends LoginIO {
   /** Whether each question hid its answer. */
   secret: boolean[];
   opened: string[];
+  copied: string[];
 }
 
 /**
@@ -27,6 +28,7 @@ export function fakeLoginIO(
     questions: [],
     secret: [],
     opened: [],
+    copied: [],
     print: (message) => void io.printed.push(message),
     prompt: async (question, options) => {
       io.questions.push(question);
@@ -39,6 +41,10 @@ export function fakeLoginIO(
     openUrl: async (url) => {
       io.opened.push(url);
       openUrl?.(url);
+    },
+    copy: async (text) => {
+      io.copied.push(text);
+      return true;
     },
   };
   return io;

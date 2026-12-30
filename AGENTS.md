@@ -31,6 +31,9 @@ pnpm run docs:examples  # redraw the README output images after changing the out
 pnpm run docs:links     # relative links in docs/**/*.md; skips docs/superpowers
 ```
 
+Use pnpm only: `npm install` and `npm ci` fail before they write anything
+(`engines.npm` in `package.json` and `engine-strict=true` in `.npmrc`).
+
 CI (`.github/workflows/ci.yml`) runs the doc-link check, the typecheck and
 `pnpm audit --prod` on Linux, and `pnpm test` on macOS. Branch protection
 on `main` requires its single `CI Passed` check. The pre-push hook

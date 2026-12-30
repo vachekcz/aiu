@@ -51,6 +51,8 @@ export type AccountUsage =
       fetchedAt?: Date;
       /** Why newer limits could not be loaded. */
       stale?: string;
+      /** When the login that reads the limits ends at the latest, if the provider said so. */
+      loginEndsAt?: Date;
     }
   | { account: Account; status: 'error'; message: string; hint?: string; loginRequired?: true };
 
@@ -88,6 +90,8 @@ export interface Provider<C> {
   sameSubscription?(previous: C, next: C): boolean;
   login(io: LoginIO): Promise<LoginResult<C>>;
   needsRefresh(credentials: C, now: Date): boolean;
+  /** When the login itself ends at the latest and the user has to sign in again. Unset when unknown. */
+  loginEndsAt?(credentials: C): Date | undefined;
   /** Throws AuthExpiredError when the provider rejects the refresh token. */
   refresh(credentials: C, signal: AbortSignal): Promise<C>;
   fetchUsage(credentials: C, signal: AbortSignal): Promise<UsageSnapshot>;

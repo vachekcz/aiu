@@ -8,7 +8,7 @@ import { collectGrokCliUsage, mergeGrokCliUsage } from './providers/grokCli.ts';
 import { withFileLock } from './lock.ts';
 import { loginCommand, logins, type LoginDeps } from './logins.ts';
 import { pickAccount } from './picker.ts';
-import { accountEmail, activeAccounts, grokHomes, matchingAccounts, nativeProfiles } from './profiles.ts';
+import { accountEmail, activeAccounts, grokHomes, matchingAccounts, nativeProfiles, type ProfileDeps } from './profiles.ts';
 import { providers as defaultProviders } from './providers/index.ts';
 import { colorMode, renderJson, renderOverview, renderTools, renderUpdateOutcome } from './render.ts';
 import { fileUsageCache } from './usageCache.ts';
@@ -17,7 +17,7 @@ import { listAccounts, removeAccount, upsertAccount } from './store/accounts.ts'
 import { deleteCredentials, loadCredentials, saveCredentials } from './store/credentials.ts';
 import { pickAndSwitch, staleWarning, switchCommand, type Reload, type SwitchDeps, type UsageState } from './switch.ts';
 import { defaultToolDeps, inspectTools, resolveToolId, TOOL_IDS, TOOL_OF, updateTool, type ToolDeps, type ToolId } from './tools.ts';
-import { accountId, type AccountUsage, type LoginIO, type ProviderId } from './types.ts';
+import { accountId, type Account, type AccountUsage, type LoginIO, type ProviderId } from './types.ts';
 
 // Only providers that are implemented.
 const SUPPORTED_PROVIDERS = Object.keys(defaultProviders).join('|');
@@ -132,12 +132,23 @@ const defaultDeps = (): CliDeps => ({
     }),
 });
 
+/** Which accounts are active and when their CLI logins end. With `known`, no CLI is asked. */
+async function activeLogins(accounts: Account[], profiles: ProfileDeps, known: Reload['active']) {
+  if (known) {
+    const activeIds = new Set(accounts.map(accountId).filter((id) => known.activeIds.has(id)));
+    return { activeIds, cliLoginEnds: known.cliLoginEnds };
+  }
+  const active = await activeAccounts(accounts, profiles);
+  const ends = [...active].flatMap(([id, { endsAt }]) => (endsAt ? [[id, endsAt] as const] : []));
+  return { activeIds: new Set(active.keys()), cliLoginEnds: new Map(ends) };
+}
+
 async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = true, reload?: Reload): Promise<UsageState> {
   const versions = includeTools ? inspectTools(deps.tools, { only: provider ? [TOOL_OF[provider]] : undefined }).catch(() => []) : [];
   const accounts = (await deps.listAccounts()).filter((account) => !provider || account.provider === provider);
   const homes = !provider || provider === 'grok' ? await deps.grokHomes().catch(() => []) : [];
   const withProfile = accounts.filter((account) => account.provider !== 'grok');
-  const [stored, grok, activeIds, tools] = await Promise.all([
+  const [stored, grok, { activeIds, cliLoginEnds }, tools] = await Promise.all([
     collectUsage(accounts, {
       providers: deps.providers,
       loadCredentials: deps.loadCredentials,
@@ -166,9 +177,7 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
         };
       }
     })),
-    reload?.activeIds
-      ? new Set(withProfile.map(accountId).filter((id) => reload.activeIds?.has(id)))
-      : activeAccounts(withProfile, deps.profiles),
+    activeLogins(withProfile, deps.profiles, reload?.active),
     versions,
   ]);
   const usages = grok.reduce(mergeGrokCliUsage, stored);
@@ -189,15 +198,15 @@ async function loadUsage(deps: CliDeps, provider?: ProviderId, includeTools = tr
   const failedIds = new Set(usages.filter((usage) => usage.status === 'ok' && usage.stale).map((usage) => accountId(usage.account)));
   const fetchedAt = new Map(usages.map((usage) =>
     [accountId(usage.account), (usage.status === 'ok' && usage.fetchedAt) || at]));
-  return { usages, activeIds, tools, manualLogins, fetchedAt, checkedAt: at, failedIds };
+  return { usages, activeIds, cliLoginEnds, tools, manualLogins, fetchedAt, checkedAt: at, failedIds };
 }
 
 async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<number> {
   const state = await loadUsage(deps);
-  const { usages, activeIds, tools } = state;
+  const { usages, activeIds, cliLoginEnds, tools } = state;
   const now = deps.now();
   if (json) {
-    deps.out(renderJson(usages, now, tools, activeIds));
+    deps.out(renderJson(usages, now, tools, activeIds, cliLoginEnds));
     return 0;
   }
   if (deps.interactive && !print) {
@@ -209,7 +218,7 @@ async function showUsage(deps: CliDeps, json: boolean, print: boolean): Promise<
     if (toolsSection) deps.out(`\n${toolsSection}`);
     return 0;
   }
-  deps.out(renderOverview(usages, now, { color: deps.color, width: deps.columns, tools, activeIds }));
+  deps.out(renderOverview(usages, now, { color: deps.color, width: deps.columns, tools, activeIds, cliLoginEnds }));
   for (const usage of usages) {
     const warning = staleWarning(usage, now);
     if (warning) deps.err(warning);

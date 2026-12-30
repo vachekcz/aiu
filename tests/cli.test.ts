@@ -741,6 +741,25 @@ describe('aiu switch', () => {
     expect(toolCommands.filter((command) => command.includes('--version'))).toHaveLength(3);
   });
 
+  it('knows when the active CLI login ends, also after a refresh that does not ask the CLI again', async () => {
+    const endsAt = new Date(NOW.getTime() + 3 * 86_400_000);
+    const status = vi.fn(async (service: string) => (service === 'claude' ? signedInAs('me@example.com', endsAt) : null));
+    options.profiles!.status = status;
+    const seen: unknown[] = [];
+    pick.mockImplementationOnce(async (data, _now, _color, context) => {
+      seen.push(data.cliLoginEnds, (await context!.live!.load(new AbortController().signal, false)).cliLoginEnds);
+      return null;
+    });
+    expect(await main([], options)).toBe(0);
+    expect(seen).toEqual(Array(2).fill(new Map([['claude/main', endsAt]])));
+    expect(status.mock.calls.filter(([service]) => service === 'claude')).toHaveLength(1);
+    expect(await main(['--print'], options)).toBe(0);
+    expect(stdout).toContain('CLI login ends within 3d 0h');
+    stdout = '';
+    expect(await main(['--json'], options)).toBe(0);
+    expect(JSON.parse(stdout).accounts[0]).toMatchObject({ id: 'claude/main', cliLoginEndsAt: endsAt.toISOString() });
+  });
+
   it.each(['--print', '-p'])('prints a static overview with %s even in a terminal', async (flag) => {
     expect(await main([flag], { ...options, columns: 52 })).toBe(0);
     expect(stdout).toMatch(/╭─ Use now.*╭─ Accounts.*Claude.*ChatGPT/s);
@@ -1223,10 +1242,12 @@ describe('aiu switch', () => {
       signInAs('new@example.com');
       const provider = options.providers!.claude!;
       const working = provider.fetchUsage;
+      const endsAt = new Date(NOW.getTime() + 86_400_000);
+      // The terminal sends Ctrl+C to a running claude auth status as well, so the check after the login fails.
+      options.profiles!.status = async (service) =>
+        (service === 'claude' && !credentials.has('claude/new@example.com') ? signedInAs('me@example.com', endsAt) : null);
       provider.fetchUsage = async (value, signal) => {
         if ((value as { token: string }).token !== 'new') return working(value, signal);
-        // The terminal sends Ctrl+C to a running claude auth status as well.
-        options.profiles!.status = async () => null;
         process.emit('SIGINT', 'SIGINT');
         signal.throwIfAborted();
         throw new Error('Not aborted');
@@ -1236,6 +1257,7 @@ describe('aiu switch', () => {
       expect(credentials.get('claude/new@example.com')).toEqual({ token: 'new' });
       expect(ids).toContain('claude/new@example.com');
       expect(active).toEqual(new Set(['claude/main']));
+      expect(data.cliLoginEnds).toEqual(new Map([['claude/main', endsAt]]));
       expect(context).toMatchObject({ selectedId: 'claude/new@example.com', notice: '✓ Added claude/new@example.com.' });
       // The open picker loads them right away instead of in a minute.
       expect(data.checkedAt.getTime() + context.live!.intervalMs).toBeLessThanOrEqual(NOW.getTime());

@@ -185,6 +185,12 @@ describe('claudeProvider.login', () => {
     expect(claudeProvider.needsRefresh(credentials, NOW)).toBe(true);
   });
 
+  it('remembers when the login itself ends, if the server says so', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ access_token: 'at', refresh_token: 'rt', expires_in: 28800, refresh_token_expires_in: 2_592_000 }));
+    const { credentials } = await claudeProvider.login(pastes((state) => `thecode#${state}`));
+    expect(claudeProvider.loginEndsAt!(credentials)).toEqual(new Date(NOW.getTime() + 2_592_000_000));
+  });
+
   it('rejects a pasted code with a different state', async () => {
     await expect(claudeProvider.login(pastes(() => 'thecode#other'))).rejects.toThrow('OAuth state mismatch');
   });
@@ -220,6 +226,19 @@ describe('claudeProvider.refresh', () => {
     const refreshed = await claudeProvider.refresh(credentials, new AbortController().signal);
     expect(refreshed).toMatchObject({ accessToken: 'new', refreshToken: 'new-rt' });
     expect(claudeProvider.needsRefresh(refreshed, NOW)).toBe(true);
+  });
+
+  it.each([
+    ['takes the new end of the login', { refresh_token_expires_in: 60 }, NOW.getTime() + 60_000],
+    ['keeps the known end when the response has none', {}, 5_000],
+  ])('%s', async (_name, fields, end) => {
+    fetchMock.mockResolvedValue(jsonResponse({ access_token: 'new', expires_in: 3600, ...fields }));
+    const refreshed = await claudeProvider.refresh({ ...credentials, loginEndsAt: 5_000 }, new AbortController().signal);
+    expect(claudeProvider.loginEndsAt!(refreshed)).toEqual(new Date(end));
+  });
+
+  it('does not make up an end of the login', () => {
+    expect(claudeProvider.loginEndsAt!(credentials)).toBeUndefined();
   });
 
   it('rejects a response without an access token', async () => {

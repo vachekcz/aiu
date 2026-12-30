@@ -28,7 +28,7 @@ export const REFRESH_INTERVAL_MS = 60_000;
 export interface Reload {
   signal: AbortSignal;
   /** Unset: ask the CLIs again. */
-  activeIds?: ReadonlySet<string>;
+  active?: Pick<UsageState, 'activeIds' | 'cliLoginEnds'>;
   /** Space was pressed: the user wants newer limits than the timer settles for. */
   manual: boolean;
 }
@@ -36,6 +36,8 @@ export interface Reload {
 export interface UsageState {
   usages: AccountUsage[];
   activeIds: ReadonlySet<string>;
+  /** When the CLI's own login of an active account ends at the latest, where the CLI says so. */
+  cliLoginEnds: ReadonlyMap<string, Date>;
   tools: ToolStatus[];
   manualLogins: ReadonlyMap<string, string>;
   /** When each row was fetched. A refresh that fails for a row leaves its older time. */
@@ -170,6 +172,7 @@ const SESSION_NOTICE = 'Start a new CLI session in this terminal. Running sessio
 const pickerData = (state: UsageState, failure?: string): PickerData => ({
   usages: state.usages,
   activeIds: state.activeIds,
+  cliLoginEnds: state.cliLoginEnds,
   manualLogins: state.manualLogins,
   updatedAt: oldestFetch(state),
   checkedAt: state.checkedAt,
@@ -201,7 +204,7 @@ export async function pickAndSwitch(
   };
   /** Loads the limits again for the open picker and keeps `state` in step with what it shows. */
   const load = async (signal: AbortSignal, manual = false): Promise<PickerData> => {
-    const fresh = await reload({ signal, manual, activeIds: state.activeIds });
+    const fresh = await reload({ signal, manual, active: state });
     // The picker closed meanwhile and aborted the requests, so these rows say nothing.
     if (signal.aborted) return pickerData(state);
     return pickerData(state, adopt(fresh));
@@ -223,7 +226,8 @@ export async function pickAndSwitch(
           // The CLI may already be signed in to the new account, so the active marks are checked too.
           const fresh = await reload({ signal, manual: false });
           // Ctrl+C stops that check as well. Keep the marks and let the picker load the limits at once.
-          adopt(signal.aborted ? { ...fresh, activeIds: state.activeIds, checkedAt: new Date(0) } : fresh);
+          const { activeIds, cliLoginEnds } = state;
+          adopt(signal.aborted ? { ...fresh, activeIds, cliLoginEnds, checkedAt: new Date(0) } : fresh);
         });
         continue;
       }

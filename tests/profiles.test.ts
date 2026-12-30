@@ -9,6 +9,7 @@ import { SHELL_TEST_TIMEOUT_MS } from './helpers/shell.ts';
 import { tempDir } from './helpers/tempDir.ts';
 
 const work: Account = { provider: 'claude', label: 'work', identity: 'Work@example.com' };
+const ENDS = new Date('2026-12-01T08:00:00Z');
 let dir: string;
 let profiles: ProfileDeps;
 
@@ -30,17 +31,17 @@ describe('active CLI identities', () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', '/user/current');
     profiles.status = vi.fn(async (provider, home) => {
       if (provider === 'chatgpt') throw new Error('missing');
-      return signedInAs(home === '/user/current' ? 'work@example.com' : null);
+      return home === '/user/current' ? signedInAs('work@example.com', ENDS) : null;
     });
     const accounts: Account[] = [work, { ...work, provider: 'chatgpt' }, { ...work, label: 'other', identity: 'other@example.com' }];
-    expect(await activeAccounts(accounts, profiles)).toEqual(new Set(['claude/work']));
+    expect(await activeAccounts(accounts, profiles)).toEqual(new Map([['claude/work', { email: 'work@example.com', endsAt: ENDS }]]));
     expect(profiles.status).toHaveBeenCalledTimes(2);
   });
 
   it('neither marks nor switches ambiguous subscriptions', async () => {
     profiles.status = async () => signedInAs('work@example.com');
     const accounts = [work, { ...work, label: 'team' }];
-    expect(await activeAccounts(accounts, profiles)).toEqual(new Set());
+    expect(await activeAccounts(accounts, profiles)).toEqual(new Map());
     await expect(findProfile(work, accounts, profiles, true, vi.fn())).rejects.toThrow('share that e-mail');
     expect(profiles.login).not.toHaveBeenCalled();
   });
@@ -56,7 +57,8 @@ describe('claude auth status', () => {
     ['a version that does not report the end', {}],
     ['an end it cannot read', { loginExpiresAt: 'soon' }],
   ])('accepts %s', (_name, fields) => {
-    expect(claudeStatus(status(fields), now)).toEqual({ email: 'work@example.com' });
+    expect(claudeStatus(status(fields), now)).toMatchObject({ email: 'work@example.com' });
+    expect(claudeStatus(status(fields), now)).not.toHaveProperty('ended');
   });
 
   it('recognises a login that has ended, although Claude Code still reports it as signed in', () => {
@@ -68,6 +70,11 @@ describe('claude auth status', () => {
     ['an API key', { authMethod: 'api_key' }],
   ])('counts %s as signed out', (_name, fields) => {
     expect(claudeStatus(status(fields), now)).toBeNull();
+  });
+
+  it('says when the login ends, if Claude Code does', () => {
+    expect(claudeStatus(status({ loginExpiresAt: ENDS.toISOString() }), now)).toEqual({ email: 'work@example.com', endsAt: ENDS });
+    expect(claudeStatus(status(), now)).toEqual({ email: 'work@example.com' });
   });
 });
 
@@ -107,7 +114,7 @@ describe('profile selection', () => {
 
     it('does not count the profile as active', async () => {
       statuses([[undefined, endedLogin('work@example.com')]]);
-      expect(await activeAccounts([work], profiles)).toEqual(new Set());
+      expect(await activeAccounts([work], profiles)).toEqual(new Map());
     });
 
     it.each([

@@ -49,8 +49,8 @@ The picker loads the limits again every minute. Its top border shows how old the
 next load is due: `Updated 24s ago · refresh in 36s`. When a load fails for an account, that account
 keeps its last limits and the border reads `Refresh failed · data 3m 12s old · retry in 48s`; an
 expired login replaces the row, as it does at start. A load reads the usage endpoints and sends
-nothing to a model. The Claude and Codex active marks and the tool versions are checked once,
-when `aiu` starts; adding an account checks the active marks again.
+nothing to a model. The Claude and Codex active marks, the end of the CLI login and the tool
+versions are checked once, when `aiu` starts; adding an account checks all but the versions again.
 
 Running `aiu` several times does not multiply the requests. Loaded limits are kept in
 `~/.config/ai-usage/cache` and every run uses them for up to 55 seconds; Space asks for limits at
@@ -251,6 +251,11 @@ login commands too long for the frame appear below it so you can copy the entire
   that pace from 1.5 %/h. If the 5h window reopens at or after the reset, `will lapse unused`
   appears beside the remaining percentage. If only seconds remain, the note reads
   `<1m to use it`. Grok can also show the breakdown by product.
+- **The end of a Claude login** appears in its last week, for example `CLI login ends within 3d 2h`. That is the
+  latest expected date and the login can end a few days earlier, so renew it once the note appears. The CLI
+  login belongs to Claude Code, which does not extend it when you use it. Its end is shown for the active account
+  only; renew it with `claude auth login` and reopen `aiu`. The usage login is the one `aiu` reads the limits with; renew it with
+  **R**. The note is missing when the date is not known.
 
 Terminals that report `COLORTERM=truecolor` or `24bit` use the colours shown here.
 For a light background, try `COLORTERM= aiu` to use your terminal's palette.
@@ -288,7 +293,8 @@ reset sorts after known dates. If every account for a service fails, `Use now` r
 ### JSON output
 
 `aiu --json` includes `active` on each account. It is true when the current CLI login
-matches that account. Each limit carries a `kind` (`session`, `weekly` or
+matches that account. `cliLoginEndsAt` is the latest expected end of the active CLI login, and `loginEndsAt`
+that of the usage login on accounts whose limits loaded, both when known. Each limit carries a `kind` (`session`, `weekly` or
 `model`) when known, and a top-level `recommendation` object holds the advice (`providers`, `models` and
 `plan`).
 

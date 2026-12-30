@@ -58,6 +58,16 @@ describe('shared usage cache', () => {
     expect(fetchUsage).toHaveBeenCalledOnce();
   });
 
+  it('says when the login ends beside shared limits too', async () => {
+    const endsAt = new Date('2026-12-26T10:00:00Z');
+    const { providers } = deps();
+    providers.claude!.loginEndsAt = () => endsAt;
+    await load({ providers });
+    later(30_000);
+    expect(await load({ providers })).toMatchObject({ status: 'ok', fetchedAt: START, loginEndsAt: endsAt });
+    expect(fetchUsage).toHaveBeenCalledOnce();
+  });
+
   it('asks once when several runs load at the same time', async () => {
     await Promise.all([load(), load(), load()]);
     expect(fetchUsage).toHaveBeenCalledOnce();

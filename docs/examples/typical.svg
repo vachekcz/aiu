@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="968" height="368" viewBox="0 0 968 368">
-<rect width="968" height="368" rx="8" fill="#121614"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1078" height="368" viewBox="0 0 1078 368">
+<rect width="1078" height="368" rx="8" fill="#121614"/>
 <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13">
 <path d="M23.8 22.5q-3.9 0 -3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M23.8 22.5h7.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="39.4" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Use</text>
 <text x="70.6" y="26.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">now</text>
-<path d="M101.8 22.5h842.4" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M944.2 22.5q3.9 0 3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M101.8 22.5h951.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1053.4 22.5q3.9 0 3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 32v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="31.6" y="45.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
 <text x="47.2" y="45.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Claude</text>
@@ -24,7 +24,7 @@
 <text x="546.4" y="45.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">80</text>
 <text x="569.8" y="45.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">%</text>
 <text x="585.4" y="45.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">free</text>
-<path d="M948.1 32v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1057.3 32v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 51v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="31.6" y="64.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
 <text x="47.2" y="64.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">ChatGPT</text>
@@ -36,7 +36,7 @@
 <text x="382.6" y="64.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">in</text>
 <text x="406.0" y="64.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">1d</text>
 <text x="429.4" y="64.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">0h</text>
-<path d="M948.1 51v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1057.3 51v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 70v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="31.6" y="83.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
 <text x="47.2" y="83.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Grok</text>
@@ -49,145 +49,166 @@
 <text x="421.6" y="83.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">in</text>
 <text x="445.0" y="83.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">4d</text>
 <text x="468.4" y="83.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">2h</text>
-<path d="M948.1 70v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1057.3 70v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M23.8 98.5q-3.9 0 -3.9 -3.9v-5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M23.8 98.5h920.4" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M944.2 98.5q3.9 0 3.9 -3.9v-5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M23.8 98.5h1029.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1053.4 98.5q3.9 0 3.9 -3.9v-5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M23.8 136.5q-3.9 0 -3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M23.8 136.5h7.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="39.4" y="140.0" textLength="62.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Accounts</text>
-<path d="M109.6 136.5h631.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<text x="749.2" y="140.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">✓</text>
-<text x="764.8" y="140.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">active</text>
-<text x="827.2" y="140.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
-<text x="842.8" y="140.0" textLength="85.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">recommended</text>
-<path d="M936.4 136.5h7.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M944.2 136.5q3.9 0 3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M109.6 136.5h741.0" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="858.4" y="140.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">✓</text>
+<text x="874.0" y="140.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">active</text>
+<text x="936.4" y="140.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
+<text x="952.0" y="140.0" textLength="85.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">recommended</text>
+<path d="M1045.6 136.5h7.8" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1053.4 136.5q3.9 0 3.9 3.9v5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 146v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="78.4" y="159.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Claude</text>
 <text x="218.8" y="159.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">5h</text>
-<text x="320.2" y="159.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Week</text>
-<text x="460.6" y="159.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Fable</text>
-<text x="562.0" y="159.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
-<text x="616.6" y="159.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
-<text x="647.8" y="159.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Burn</text>
-<path d="M948.1 146v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="159.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
+<text x="374.8" y="159.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
+<path d="M409.9 146v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="159.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Week</text>
+<text x="569.8" y="159.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
+<text x="624.4" y="159.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
+<text x="655.6" y="159.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Fable</text>
+<text x="757.0" y="159.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Burn</text>
+<path d="M1057.3 146v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 165v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="62.8" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
 <text x="78.4" y="178.0" textLength="109.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">me@example.com</text>
 <text x="218.8" y="178.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">█░░░░</text>
 <text x="273.4" y="178.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">20</text>
 <text x="296.8" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="320.2" y="178.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">████████░░</text>
-<text x="413.8" y="178.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">78</text>
-<text x="437.2" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">%</text>
-<text x="460.6" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
-<text x="476.2" y="178.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
-<text x="562.0" y="178.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">22h</text>
-<text x="593.2" y="178.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">18m</text>
-<text x="655.6" y="178.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">22</text>
-<text x="679.0" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<path d="M948.1 165v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="178.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">4h</text>
+<text x="343.6" y="178.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">38m</text>
+<path d="M409.9 165v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="178.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">████████░░</text>
+<text x="523.0" y="178.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">78</text>
+<text x="546.4" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">%</text>
+<text x="569.8" y="178.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">22h</text>
+<text x="601.0" y="178.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">18m</text>
+<text x="655.6" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
+<text x="671.2" y="178.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
+<text x="764.8" y="178.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">22</text>
+<text x="788.2" y="178.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<path d="M1057.3 165v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 184v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="47.2" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">✓</text>
 <text x="78.4" y="197.0" textLength="124.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">team@example.com</text>
 <text x="218.8" y="197.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">░░░░░</text>
 <text x="281.2" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">0</text>
 <text x="296.8" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="320.2" y="197.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">████████░░</text>
-<text x="413.8" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">79</text>
-<text x="437.2" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">%</text>
-<text x="460.6" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
-<text x="476.2" y="197.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
-<text x="562.0" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">4d</text>
-<text x="585.4" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">0h</text>
-<text x="655.6" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">21</text>
-<text x="679.0" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<path d="M948.1 184v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
+<path d="M409.9 184v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="197.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">████████░░</text>
+<text x="523.0" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">79</text>
+<text x="546.4" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f2a03d">%</text>
+<text x="569.8" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">4d</text>
+<text x="593.2" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">0h</text>
+<text x="655.6" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
+<text x="671.2" y="197.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
+<text x="764.8" y="197.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">21</text>
+<text x="788.2" y="197.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<path d="M1057.3 184v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 203v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="78.4" y="216.0" textLength="124.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">work@example.com</text>
 <text x="218.8" y="216.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">░░░░░</text>
 <text x="281.2" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">3</text>
 <text x="296.8" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="320.2" y="216.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">█░░░░░░░░░</text>
-<text x="421.6" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">9</text>
-<text x="437.2" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="476.2" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">0</text>
-<text x="491.8" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="562.0" y="216.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">6d</text>
-<text x="585.4" y="216.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">19h</text>
-<text x="655.6" y="216.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">91</text>
-<text x="679.0" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="702.4" y="216.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#63c3d4">Fable</text>
-<text x="749.2" y="216.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#63c3d4">first</text>
-<path d="M948.1 203v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="216.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">4h</text>
+<text x="343.6" y="216.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">38m</text>
+<path d="M409.9 203v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="216.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">█░░░░░░░░░</text>
+<text x="530.8" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">9</text>
+<text x="546.4" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<text x="569.8" y="216.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">6d</text>
+<text x="593.2" y="216.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">19h</text>
+<text x="671.2" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">0</text>
+<text x="686.8" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<text x="764.8" y="216.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">91</text>
+<text x="788.2" y="216.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<text x="811.6" y="216.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#63c3d4">Fable</text>
+<text x="858.4" y="216.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#63c3d4">first</text>
+<path d="M1057.3 203v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 222v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M948.1 222v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1057.3 222v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 241v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="78.4" y="254.0" textLength="54.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">ChatGPT</text>
 <text x="218.8" y="254.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">5h</text>
-<text x="320.2" y="254.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Week</text>
-<text x="460.6" y="254.0" textLength="85.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">gpt-6-astra</text>
-<text x="562.0" y="254.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
-<text x="616.6" y="254.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
-<text x="647.8" y="254.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Burn</text>
-<path d="M948.1 241v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="254.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
+<text x="374.8" y="254.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
+<path d="M409.9 241v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="254.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Week</text>
+<text x="569.8" y="254.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
+<text x="624.4" y="254.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
+<text x="655.6" y="254.0" textLength="85.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">gpt-6-astra</text>
+<text x="757.0" y="254.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Burn</text>
+<path d="M1057.3 241v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 260v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="47.2" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">✓</text>
 <text x="62.8" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
 <text x="78.4" y="273.0" textLength="117.0" lengthAdjust="spacingAndGlyphs" fill="#6c7671">pro@example.com</text>
 <text x="218.8" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
-<text x="320.2" y="273.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#f26161">██████████</text>
-<text x="406.0" y="273.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#f26161">100</text>
-<text x="437.2" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">%</text>
-<text x="460.6" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
-<text x="476.2" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
-<text x="562.0" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">1d</text>
-<text x="585.4" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">0h</text>
-<text x="647.8" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
-<text x="702.4" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">week</text>
-<text x="741.4" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
-<text x="780.4" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">up</text>
-<text x="803.8" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">·</text>
-<text x="819.4" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">back</text>
-<text x="858.4" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">in</text>
-<text x="881.8" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">1d</text>
-<text x="905.2" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">0h</text>
-<path d="M948.1 260v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
+<path d="M409.9 260v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="273.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#f26161">██████████</text>
+<text x="515.2" y="273.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#f26161">100</text>
+<text x="546.4" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">%</text>
+<text x="569.8" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">1d</text>
+<text x="593.2" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">0h</text>
+<text x="655.6" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">✗</text>
+<text x="671.2" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
+<text x="757.0" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
+<text x="811.6" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">week</text>
+<text x="850.6" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">used</text>
+<text x="889.6" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">up</text>
+<text x="913.0" y="273.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f26161">·</text>
+<text x="928.6" y="273.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#f26161">back</text>
+<text x="967.6" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">in</text>
+<text x="991.0" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">1d</text>
+<text x="1014.4" y="273.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#f26161">0h</text>
+<path d="M1057.3 260v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 279v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M948.1 279v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1057.3 279v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 298v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="78.4" y="311.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Grok</text>
 <text x="218.8" y="311.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">5h</text>
-<text x="320.2" y="311.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Week</text>
-<text x="562.0" y="311.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
-<text x="616.6" y="311.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
-<text x="647.8" y="311.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Burn</text>
-<path d="M948.1 298v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="311.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
+<text x="374.8" y="311.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
+<path d="M409.9 298v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="311.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Week</text>
+<text x="569.8" y="311.0" textLength="46.8" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Resets</text>
+<text x="624.4" y="311.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">in</text>
+<text x="757.0" y="311.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">Burn</text>
+<path d="M1057.3 298v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M19.9 317v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <text x="47.2" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">✓</text>
 <text x="62.8" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#f5cf54">★</text>
 <text x="78.4" y="330.0" textLength="109.2" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7" font-weight="700">me@example.com</text>
 <text x="218.8" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
-<text x="320.2" y="330.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">██░░░░░░░░</text>
-<text x="413.8" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">22</text>
-<text x="437.2" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="562.0" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">4d</text>
-<text x="585.4" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">2h</text>
-<text x="655.6" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">78</text>
-<text x="679.0" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
-<text x="702.4" y="330.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Grok</text>
-<text x="741.4" y="330.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Build</text>
-<text x="788.2" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">16</text>
-<text x="811.6" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">%</text>
-<text x="827.2" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">·</text>
-<text x="842.8" y="330.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Grok</text>
-<text x="881.8" y="330.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Bot</text>
-<text x="913.0" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">6</text>
-<text x="928.6" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">%</text>
-<path d="M948.1 317v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="320.2" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">—</text>
+<path d="M409.9 317v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<text x="429.4" y="330.0" textLength="78.0" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">██░░░░░░░░</text>
+<text x="523.0" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">22</text>
+<text x="546.4" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<text x="569.8" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">4d</text>
+<text x="593.2" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#d5dbd7">2h</text>
+<text x="764.8" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">78</text>
+<text x="788.2" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#5fcf8a">%</text>
+<text x="811.6" y="330.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Grok</text>
+<text x="850.6" y="330.0" textLength="39.0" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Build</text>
+<text x="897.4" y="330.0" textLength="15.6" lengthAdjust="spacingAndGlyphs" fill="#6c7671">16</text>
+<text x="920.8" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">%</text>
+<text x="936.4" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">·</text>
+<text x="952.0" y="330.0" textLength="31.2" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Grok</text>
+<text x="991.0" y="330.0" textLength="23.4" lengthAdjust="spacingAndGlyphs" fill="#6c7671">Bot</text>
+<text x="1022.2" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">6</text>
+<text x="1037.8" y="330.0" textLength="7.8" lengthAdjust="spacingAndGlyphs" fill="#6c7671">%</text>
+<path d="M1057.3 317v19" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 <path d="M23.8 345.5q-3.9 0 -3.9 -3.9v-5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M23.8 345.5h920.4" stroke="#6c7671" stroke-linecap="square" fill="none"/>
-<path d="M944.2 345.5q3.9 0 3.9 -3.9v-5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M23.8 345.5h1029.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
+<path d="M1053.4 345.5q3.9 0 3.9 -3.9v-5.6" stroke="#6c7671" stroke-linecap="square" fill="none"/>
 </g>
 </svg>

@@ -219,14 +219,36 @@ describe('renderOverview', () => {
       '✗ ChatGPT  Week full  ja — back in 1d 0h',
     ]);
     expect(panelRows(output, 'Accounts')).toEqual([
-      '    Claude   5h           Week              Fable        Resets in  Burn',
-      '  ★ pvachek  █░░░░  20 %  ████████░░  78 %  ✗ used       22h 15m     22 %',
-      '    info     ░░░░░   0 %  ████████░░  79 %  ✗ used       4d 0h       21 %',
-      '    dotidot  ░░░░░   3 %  █░░░░░░░░░   9 %    0 %        6d 19h      91 %  Fable first',
+      '    Claude   5h           Resets in  │  Week              Resets in  Fable        Burn',
+      '  ★ pvachek  █░░░░  20 %  4h 30m     │  ████████░░  78 %  22h 15m    ✗ used        22 %',
+      '    info     ░░░░░   0 %  —          │  ████████░░  79 %  4d 0h      ✗ used        21 %',
+      '    dotidot  ░░░░░   3 %  4h 30m     │  █░░░░░░░░░   9 %  6d 19h       0 %         91 %  Fable first',
       '',
-      '    ChatGPT  5h           Week              gpt-6-astra  Resets in  Burn',
-      '  ✗ ja       —            ██████████ 100 %  ✗ used       1d 0h      —      week used up · back in 1d 0h',
+      '    ChatGPT  5h           Resets in  │  Week              Resets in  gpt-6-astra  Burn',
+      '  ✗ ja       —            —          │  ██████████ 100 %  1d 0h      ✗ used       —      week used up · back in 1d 0h',
     ]);
+  });
+
+  it('shows the short reset even before the limit is reached and dims the divider', () => {
+    const rows = [claude('active', [session(79, 17 / 60), week(46, 32)]), claude('due', [session(2, 0), week(4, 48)])];
+    const lines = panelRows(plain(rows), 'Accounts');
+    expect(lines[1]).toMatch(/79 % +17m +│ +[█░]+ +46 % +1d 8h/);
+    expect(lines[2]).toMatch(/2 % +now +│ +[█░]+ +4 % +2d 0h/);
+    expect(renderOverview(rows, now, { color: 'basic' })).toContain(`  ${DIM}│\x1b[0m  `);
+  });
+
+  it('omits the short reset and divider when no account has a short window', () => {
+    const lines = panelRows(plain([chatgpt('pro', [week(40, 120), astra(12, 72)])]), 'Accounts');
+    expect(lines[0]).toMatch(/ChatGPT +Week +Resets in +gpt-6-astra +Burn/);
+    expect(lines.join('')).not.toContain('│');
+  });
+
+  it('tightens column gaps to keep both bars, resets and notes on one line', () => {
+    const rows = [claude('work', [session(79, 1.5), week(46, 32), fable(61, 32)])];
+    const output = renderOverview(rows, now, { width: 106, color: 'none' });
+    const lines = panelRows(output, 'Accounts');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/████░ +79 % +1h 30m +│ +█████░░░░░ +46 % +1d 8h +61 % +54 % +needs 1.7 %\/h · Fable first/);
   });
 
   it('keeps an account waiting for its 5h window in place and recommends the next one', () => {
@@ -246,7 +268,7 @@ describe('renderOverview', () => {
       claude('blocked', [session(100, minute / 60), week(66, 179 / 60), fable(10, 179 / 60)]),
       claude('spare', [week(54, 92), fable(10, 92)]),
     ]);
-    expect(output).toMatch(/‖ blocked .*2h 59m +34 % +will lapse unused · 5h back/);
+    expect(output).toMatch(/‖ blocked .*2h 59m +10 % +34 % +will lapse unused · 5h back/);
     expect(output).not.toContain('needs');
     expect(output).not.toContain('back to blocked');
     expect(output).toMatch(/★ spare .*Fable first/);
@@ -334,7 +356,7 @@ describe('renderOverview', () => {
     const pro5h: Limit = { label: 'GPT-6 Pro 5h', kind: 'model', percent: 100, resetsAt: at(2), severity: 'critical' };
     const pro: Limit = { label: 'GPT-6 Pro Week', kind: 'model', percent: 40, resetsAt: at(120), severity: 'normal' };
     const output = plain([chatgpt('pro', [week(40, 120, 'Week'), pro5h, pro, astra('blocked', 5)]), claude('max', [week(10, 50), fable(100, 50)])]);
-    expect(output).toMatch(/★ pro .*✗ 2h 0m +✗ 5h 0m +5d 0h/);
+    expect(output).toMatch(/★ pro .*5d 0h +✗ 2h 0m +✗ 5h 0m/);
     expect(output).toMatch(/max .*✗ used/);
     const unknown = plain([chatgpt('x', [week(40, 120, 'Week'), { ...astra('blocked', 0), resetsAt: null }])]);
     expect(unknown).toMatch(/x .*✗ unknown/);
@@ -396,7 +418,7 @@ describe('renderOverview', () => {
       claude('blocked', [session(100, 1), week(66, reset), fable(10, reset)]),
       claude('spare', [week(54, 92), fable(10, 92)]),
     ]);
-    expect(output).toMatch(/‖ blocked .*now +34 % +5h back in 1h 0m/);
+    expect(output).toMatch(/‖ blocked .*now +10 % +34 % +5h back in 1h 0m/);
     expect(output).not.toMatch(/blocked .*Fable first|needs|will lapse unused|back to blocked/);
     expect(output).toMatch(/★ spare .*Fable first/);
   });
@@ -430,11 +452,29 @@ describe('renderOverview', () => {
     const output = renderOverview(rows, now, { width: 48, color: 'none' });
     expect(output.split('\n').filter(Boolean).every((line) => line.length === 48)).toBe(true);
     expect(output).toContain(label);
-    expect(output).toMatch(/Week +[█░]+ +23 %/);
+    expect(output).toMatch(/5h +48 % +Resets in 1h 0m/);
+    expect(output).toMatch(/Week +[█░]+ +23 % +Resets in 12h 0m/);
     expect(output).toMatch(/Fable +50 %/);
-    expect(output).toContain('Resets in 12h 0m');
     expect(output).toMatch(/Burn +77 %/);
     expect(output).not.toContain('\x1b');
+  });
+
+  it('drops the weekly bar before wrapping a countdown away from its limit', () => {
+    const rows = [claude('work', [session(48, 1.5), week(23, 12.5)])];
+    const output = renderOverview(rows, now, { width: 37, color: 'none' });
+    expect(output).toMatch(/5h +48 % Resets in 1h 30m/);
+    expect(output).toMatch(/Week +23 % Resets in 12h 30m/);
+  });
+
+  it('keeps each mixed allowance period and its reset on one line at the minimum picker width', () => {
+    const rows = [
+      ok('grok', 'cli', [week(20, 14.5, 'Month')]),
+      ok('grok', 'web', [week(12, 15.5, 'Week')]),
+      claude('work', [session(48, 1.5), week(23, 12.5)]),
+    ];
+    const output = renderOverview(rows, now, { width: 37, color: 'none' });
+    expect(output).toMatch(/Month +20 % Resets in 14h 30m/);
+    expect(output).toMatch(/Week +12 % Resets in 15h 30m/);
   });
 
   it('leaves a login command wider than the frame on one copyable line', () => {

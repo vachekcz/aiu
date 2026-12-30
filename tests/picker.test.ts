@@ -60,6 +60,8 @@ describe('interactive account picker', () => {
       expect.stringMatching(/★ Grok +Keep using +me@example\.com/),
     ]);
     expect(narrow).toMatch(/❯ +★ me@example\.com/);
+    expect(narrow).toMatch(/5h +Resets in │ Week +Resets in/);
+    expect(narrow).toMatch(/20 % 4h 38m +│ +78 % 22h 18m/);
     expect(narrow).toMatch(/╭─ Tools .*\n│ claude .*\n│ codex .*\n│ grok .*\n╰─+╯/);
     expect(lines.at(-1)).toContain('Enter Switch');
   });
@@ -83,9 +85,9 @@ describe('interactive account picker', () => {
     expect(frame).toContain('\x1b[48;2;');
     const text = stripVTControlCharacters(frame);
     expect(text).toMatch(/Use now.*Accounts.*Claude.*ChatGPT.*Grok/s);
-    expect(text).toMatch(/✓ ‖ personal +█████ 100 % +███████░░░ +65 %/);
-    expect(text).toMatch(/❯   ★ work +█░░░░ +12 % +███░░░░░░░ +30 %/);
-    expect(text).toMatch(/✓ ★ pro +— +██░░░░░░░░ +23 %/);
+    expect(text).toMatch(/✓ ‖ personal +█████ 100 % +1h 0m +│ +███████░░░ +65 % +1d 0h/);
+    expect(text).toMatch(/❯   ★ work +█░░░░ +12 % +3h 0m +│ +███░░░░░░░ +30 % +2d 0h/);
+    expect(text).toMatch(/✓ ★ pro +— +— +│ +██░░░░░░░░ +23 % +12h 0m/);
     expect(text).toContain('↑↓ Move  Enter Switch  R Reauthorize  Q Quit');
   });
 
@@ -603,7 +605,7 @@ describe('live refresh', () => {
     tty.input.write('q');
     await picking;
     expect(fresh).toMatch(/╭─ Use now ─+ Updated 0s ago · refresh in 1m 0s ─╮/);
-    expect(fresh).toMatch(/work +█░░░░ +12 % +██████░░░░ +55 %/);
+    expect(fresh).toMatch(/work +█░░░░ +12 % +2h 59m +│ +██████░░░░ +55 % +1d 23h/);
     expect(load).toHaveBeenCalledOnce();
   });
 

@@ -242,6 +242,10 @@ login commands too long for the frame appear below it so you can copy the entire
 
 - **Usage bars** turn orange at 50 % and red at 80 %. A dash means the service has no
   limit for that column.
+- **Resets in** shows the time left for the limit immediately to its left. The vertical line
+  separates the short window and its countdown from the weekly or monthly allowance and
+  its countdown. A dash in the short window's countdown means no reset time was reported.
+  On narrow screens, the percentages and countdowns take priority over the bars.
 - **Model columns** show individual limits. For a used-up model, `✗ used` means it resets
   with the weekly allowance. A countdown gives a separate reset time and `✗ unknown` means
   the time is unavailable. `Fable first` marks the first account with room for Fable. It skips

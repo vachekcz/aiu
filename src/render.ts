@@ -19,6 +19,7 @@ const DAY_MS = 24 * HOUR_MS;
 const MINUTE_MS = 60_000;
 const SESSION_BAR_CELLS = 5;
 const WEEK_BAR_CELLS = 10;
+const COMPACT_WEEK_BAR_CELLS = 5;
 // % per hour needed to use up what is left of the weekly limit before it resets.
 const PACE_TIGHT = 1.5;
 const PACE_CRITICAL = 3;
@@ -143,11 +144,14 @@ interface DataRow {
   id?: string;
   glyph: Cell;
   account: Cell;
-  session: (compact: boolean) => Cell;
-  week: (compact: boolean) => Cell;
+  session: (barCells: number) => Cell;
+  sessionReset: Cell;
+  /** The row's own period when the provider mixes weekly and monthly allowances. */
+  period?: Cell;
+  week: (barCells: number) => Cell;
+  weekReset: Cell;
   /** One cell per model column of the provider (see `extraKey`). */
   extras: Cell[];
-  resetsIn: Cell;
   burn: Cell;
   notes: Cell[];
 }
@@ -328,19 +332,19 @@ function dataRow(state: AccountState, extras: string[], active: Cell, recommende
     if (weeklyUsedUp || left === undefined) return [segment('—', 'dim')];
     return [segment(percentText(left), paceColor(pace))];
   };
-  const resetsIn = !weekly ? '—' : weekly.resetsAt ? formatCountdown(weekly.resetsAt, now) : 'unknown';
+  const sessionReset = session?.resetsAt ? formatCountdown(session.resetsAt, now) : '—';
+  const weekReset = !weekly ? '—' : formatCountdown(weekly.resetsAt, now) || 'unknown';
   return {
     type: 'data',
     id: accountId(usage.account),
     glyph: [...active, stateMarker(state, recommended)],
     account: [segment(usage.account.label, recommended ? 'bold' : weeklyUsedUp ? 'dim' : undefined)],
-    session: (compact) => limitCell(session, compact ? 0 : SESSION_BAR_CELLS, weeklyUsedUp),
-    week: (compact) => [
-      ...(mixedPeriods && weekly ? [segment(periodLabel(weekly) + ' ')] : []),
-      ...limitCell(weekly, compact ? 5 : WEEK_BAR_CELLS, weeklyUsedUp),
-    ],
+    session: (cells) => limitCell(session, cells, weeklyUsedUp),
+    sessionReset: [segment(sessionReset, weeklyUsedUp || !session?.resetsAt ? 'dim' : undefined)],
+    period: mixedPeriods && weekly ? [segment(periodLabel(weekly))] : undefined,
+    week: (cells) => limitCell(weekly, cells, weeklyUsedUp),
+    weekReset: [segment(weekReset, weeklyUsedUp || !weekly ? 'dim' : undefined)],
     extras: extras.map((key) => extraCell(usage.limits.filter((limit) => extraKey(limit) === key), weeklyUsedUp, weekly?.resetsAt ?? null, now)),
-    resetsIn: [segment(resetsIn, weeklyUsedUp || !weekly ? 'dim' : undefined)],
     burn: burn(),
     notes: [...notesFor(state, premium, now), ...loginNotes(usage, cliLoginEndsAt, now)],
   };
@@ -401,44 +405,64 @@ function providerSection(provider: ProviderId, usages: AccountUsage[], advice: P
           glyph: [],
           account: bold(name),
           session: () => bold(sessionLabel),
+          sessionReset: bold('Resets in'),
           week: () => bold(periods.length > 1 ? 'Limit' : periods[0] ?? 'Week'),
+          weekReset: bold('Resets in'),
           extras: extras.map(bold),
-          resetsIn: bold('Resets in'),
           burn: bold('Burn'),
           notes: [],
         };
   return { name, header, rows: [...rows, ...spans], burnable, hasSession: ok.some((state) => state.session) };
 }
 
-/** All sections share one set of column widths, so 5h, Week, Resets in and Burn line up across providers. */
+/** When the header would wrap, keep each countdown in the same field as its limit. */
+function wrappedFields(row: DataRow, header: DataRow, hasSession: boolean, width: number): Cell[] {
+  const field = (label: Cell, value: Cell): Cell => [...label, segment(' '), ...value];
+  const week = (cells: number): Cell => [
+    ...field(row.period ?? header.week(0), row.week(cells)), segment(' '), ...field(header.weekReset, row.weekReset),
+  ];
+  const withBar = week(COMPACT_WEEK_BAR_CELLS);
+  return [
+    ...(hasSession ? [[...field(header.session(0), row.session(0)), segment(' '), ...field(header.sessionReset, row.sessionReset)]] : []),
+    cellWidth(withBar) <= width ? withBar : week(0),
+    ...row.extras.flatMap((cell, i) => cell.length ? [field(header.extras[i]!, cell)] : []),
+    field(header.burn, row.burn),
+    ...row.notes,
+  ];
+}
+
+/** All sections share one set of column widths, so limits and their resets line up across providers. */
 function sectionLines(sections: Section[], width: number, compact = false): OverviewLine[] {
   const dataRows = sections.flatMap((section) => [...(section.header ? [section.header] : []), ...section.rows.filter((row): row is DataRow => row.type === 'data')]);
   const allRows = sections.flatMap((section) => section.rows);
   const hasSession = sections.some((section) => section.hasSession);
   const extraSlots = Math.max(0, ...dataRows.map((row) => row.extras.length));
-  const widthOf = (pick: (row: DataRow) => Cell) => Math.max(0, ...dataRows.map((row) => cellWidth(pick(row))));
   const widths = {
     glyph: Math.max(1, ...allRows.map((row) => cellWidth(row.glyph))),
-    account: Math.max(widthOf((row) => row.account), ...allRows.map((row) => cellWidth(row.account)), ...sections.map((section) => section.name.length)),
-    session: widthOf((row) => row.session(compact)),
-    week: widthOf((row) => row.week(compact)),
-    extras: Array.from({ length: extraSlots }, (_, index) => widthOf((row) => row.extras[index] ?? [])),
-    resetsIn: widthOf((row) => row.resetsIn),
-    burn: widthOf((row) => row.burn),
+    account: Math.max(0, ...allRows.map((row) => cellWidth(row.account)), ...sections.map((section) => section.name.length)),
   };
-  const gap = segment(compact ? ' ' : '  ');
+  // In a compact table, make room for both countdowns before spending columns on bars.
+  const weekCells = compact ? (hasSession ? 0 : COMPACT_WEEK_BAR_CELLS) : WEEK_BAR_CELLS;
+  const columns = (row: DataRow): Cell[] => [
+    ...(hasSession ? [row.session(compact ? 0 : SESSION_BAR_CELLS), row.sessionReset, [segment('│', 'dim')]] : []),
+    row.period ? [...row.period, segment(' '), ...row.week(weekCells)] : row.week(weekCells), row.weekReset,
+    ...Array.from({ length: extraSlots }, (_, i) => row.extras[i] ?? []), row.burn,
+  ];
+  const sizes: number[] = [];
+  for (const row of dataRows) {
+    for (const [i, cell] of columns(row).entries()) sizes[i] = Math.max(sizes[i] ?? 0, cellWidth(cell));
+  }
+  const tableWidth = (spacing: number) => 3 + widths.glyph + widths.account + sizes.reduce((n, size) => n + size + spacing, 0);
+  // Try narrower gaps before wrapping notes or dropping either bar for the extra countdown.
+  const notesWidth = Math.max(0, ...dataRows.map((row) => cellWidth(joinNotes(row.notes))));
+  const tight = hasSession && tableWidth(2) + (notesWidth ? 2 + notesWidth : 0) > width;
+  const gap = segment(compact || tight ? ' ' : '  ');
+  const aligned = tableWidth(gap.text.length) <= width;
+  if (!aligned && !compact) return sectionLines(sections, width, true);
   const lead = (row: Row, aligned: boolean) => [
     segment('  '), ...padCell(row.glyph, widths.glyph), segment(' '),
     ...padCell(row.account, aligned ? widths.account : 0), gap,
   ];
-  const columns = (row: DataRow): Cell[] => [
-    ...(hasSession ? [row.session(compact)] : []), row.week(compact),
-    ...widths.extras.map((_, i) => row.extras[i] ?? []), row.resetsIn, row.burn,
-  ];
-  const sizes = [...(hasSession ? [widths.session] : []), widths.week, ...widths.extras, widths.resetsIn, widths.burn];
-  const tableWidth = 3 + widths.glyph + widths.account + sizes.reduce((n, size) => n + size + gap.text.length, 0);
-  const aligned = tableWidth <= width;
-  if (!aligned && !compact) return sectionLines(sections, width, true);
   const tableRow = (row: DataRow): Cell => {
     const cells = columns(row);
     return [...lead(row, true), ...sizes.flatMap((size, i) => [...padCell(cells[i]!, size), gap]), ...joinNotes(row.notes)];
@@ -450,12 +474,7 @@ function sectionLines(sections: Section[], width: number, compact = false): Over
     ...rows.map((row): OverviewLine => {
       if (row.type === 'span') return { id: row.id, cells: [...lead(row, aligned), ...row.message], hint: row.hint };
       if (aligned) return { id: row.id, cells: tableRow(row) };
-      // If the header itself would wrap, keep each value next to its label instead.
-      const labels = columns(header!);
-      const fields = columns(row).flatMap((value, i) =>
-        value.length ? [[...labels[i]!, segment(' '), ...value]] : [],
-      );
-      return { id: row.id, cells: lead(row, false), fields: [...fields, ...row.notes] };
+      return { id: row.id, cells: lead(row, false), fields: wrappedFields(row, header!, hasSession, width) };
     }),
   ]);
 }
